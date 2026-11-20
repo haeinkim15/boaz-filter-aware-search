@@ -1,0 +1,86 @@
+# BOAZ Filter-Aware Hybrid Search
+
+BOAZ Engineering 4인 팀의 3주 미니프로젝트다. 같은 상품과 벡터로 PostgreSQL + pgvector(B)와 PostgreSQL + Qdrant(C)의 필터 검색을 비교한다. 가격·재고·카테고리 조건의 선택도가 50%, 10%, 1%, 0.1%일 때 정확 검색 Top-10을 기준으로 Recall@10과 p95 응답 시간을 측정한다. 이후 가격·재고 변경이 검색 결과에 반영되는 시간도 비교한다.
+
+## B/C 적재용 데이터
+
+처음에는 개발용 1,000건으로 적재와 검색을 확인하고, 벤치마크에는 30,000건을 사용한다. 각 데이터셋의 Parquet과 임베딩 폴더를 한 세트로 다룬다. 아래 파일은 원본을 받은 뒤 스크립트로 생성할 수 있다.
+
+```text
+data/
+├── processed/
+│   ├── products_30000.parquet
+│   └── products_30000_embeddings/
+│       ├── embeddings.npy
+│       ├── product_ids.npy
+│       └── embedding_metadata.json
+└── sample/
+    ├── products_1000.parquet
+    └── products_1000_embeddings/
+        ├── embeddings.npy
+        ├── product_ids.npy
+        └── embedding_metadata.json
+```
+
+- `embeddings.npy`는 `(상품 수, 384)` 형태의 L2 정규화된 `float32` 벡터다.
+- `product_ids.npy`는 정수형(`int64`) 상품 ID 배열이다. `embeddings[i]`는 `product_ids[i]`의 벡터이며, 배열 순서는 해당 Parquet의 행 순서와 같다. 정렬이나 필터링 이후에는 `product_id`로 다시 연결한다.
+- `embedding_metadata.json`에는 모델명·고정 리비전, 벡터 차원, 입력 텍스트 형식과 원본 Parquet의 SHA-256이 들어 있다. 적재 전 Parquet 체크섬과 전체 상품 ID 순서를 비교해 세트가 맞는지 확인한다.
+
+| 담당 | 적재 및 검색 설정 |
+| --- | --- |
+| B · pgvector | `product_id`를 기본 키로 사용하고 `vector(384)` 열에 벡터를 적재한다. 코사인 거리 연산자 `<=>`를 사용한다. |
+| C · Qdrant | `product_id`를 point ID로 쓰고 384차원 코사인 컬렉션에 적재한다. `price`, `stock`, `category`를 payload에 넣는다. |
+
+양쪽에서 가격 필터 단위는 **USD 센트**, 재고 보유 조건은 `stock > 0`이다. 예를 들어 50달러 이하는 `price <= 5000`이다. 검색어는 메타데이터의 동일 모델 리비전으로 정규화해 한 번 인코딩하고, 같은 질의 벡터를 두 시스템에 사용한다.
+
+## 데이터 출처와 공유
+
+McAuley Lab의 **Amazon Reviews 2023** 중 `raw_meta_Sports_and_Outdoors` 상품 메타데이터의 첫 조각 `full-00000-of-00008.parquet`을 사용한다. 아래 파일 목록에서 첫 조각을 내려받아 `data/raw/`에 둔다. 원본은 198,428행이고, 전처리 기준을 통과한 고유 상품은 83,708건이었다. [공식 데이터셋](https://amazon-reviews-2023.github.io/) · [고정 리비전의 원본 파일 목록](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/tree/100524046db2ba65a5deb76ac87af7fdd8769f11/raw_meta_Sports_and_Outdoors)
+
+GitHub에는 `scripts/preprocess.py`, `scripts/generate_embeddings.py`, `requirements.txt`, `README.md`, `.gitignore`를 올린다. 배포자는 연구 목적을 중심으로 데이터를 공개했으며 데이터셋 사용 라이선스를 부여할 위치에 있지 않다고 밝혔다. 재배포 허용 범위를 확인하기 전에는 팀원이 공식 출처에서 직접 내려받아 재생성한다. 공유가 허용되면 접근을 제한한 팀 저장소에 같은 산출물 세트를 두고, B/C가 동일한 Parquet과 `embeddings.npy`의 SHA-256을 사용하는지 확인한다. [McAuley Lab의 라이선스 답변](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/discussions/1)
+
+## 상품 스키마와 전처리
+
+| 컬럼 | Parquet 타입 | 처리 규칙 |
+| --- | --- | --- |
+| `product_id` | `int32` | 정제한 상품을 `parent_asin`으로 정렬하고 1부터 ID를 부여한다. |
+| `parent_asin` | 문자열 | 원본 상품 식별자다. 값이 없는 행을 제외하고, 중복이면 첫 유효 행을 사용한다. |
+| `name` | 문자열 | `title`의 앞뒤 공백을 제거한다. 비어 있으면 제외한다. |
+| `description` | 문자열 | `description` 목록을 공백으로 합친다. 비어 있으면 `features`를 사용하며 둘 다 비어 있으면 제외한다. |
+| `price` | `int32` | 유효한 양수 가격을 USD 센트 단위의 정수로 반올림한다. 예를 들어 34.99달러는 `3499`다. |
+| `category` | 문자열 | `Sports & Outdoors` 아래 두 번째 분류를 쓴다. 경로가 짧으면 사용 가능한 마지막 분류를 쓴다. |
+| `stock` | `int32` | 합성 재고다. 품절(`0`) 확률을 10%로 두고 나머지에 1~100개를 배정한다. |
+| `category_path` | 문자열 배열 | 원본 카테고리 계층을 보관한다. 경로가 비어 있는 행은 제외한다. |
+
+고정 시드 `42`로 재고를 만들고 카테고리별 비율에 따라 30,000건을 추출한다. 개발용 1,000건은 그 부분집합이며 같은 상품의 ID와 재고가 일치한다. 재현 시 `data/raw/`에는 위에서 지정한 첫 조각을 둔다. 스크립트가 이 폴더의 모든 Parquet을 읽으므로 조각을 추가하면 표본과 ID가 달라질 수 있다.
+
+## 재생성 방법
+
+Windows PowerShell에서 프로젝트 루트를 기준으로 실행한다. `python --version`으로 Python 3.11이 선택됐는지 확인한다. 검증 환경은 Python 3.11.9, PyArrow 26.0.1, NumPy 2.4.6, Sentence Transformers 6.3.0이었다.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+New-Item -ItemType Directory -Force data\raw | Out-Null
+```
+
+원본 파일을 `data/raw/full-00000-of-00008.parquet`에 저장한 뒤 실행한다.
+
+```powershell
+# 원본 확인
+Get-FileHash data\raw\full-00000-of-00008.parquet -Algorithm SHA256
+
+# 상품 Parquet 두 개 생성
+.\.venv\Scripts\python.exe scripts\preprocess.py
+
+# 모델 캐시를 이 프로젝트의 가상환경 안에 저장
+$env:HF_HUB_CACHE = Join-Path (Get-Location) '.venv\huggingface\hub'
+
+# 개발용 1,000건과 벤치마크용 30,000건의 임베딩 생성
+.\.venv\Scripts\python.exe scripts\generate_embeddings.py
+.\.venv\Scripts\python.exe scripts\generate_embeddings.py data\processed\products_30000.parquet
+```
+
+원본 SHA-256은 `fbcc7e0b913413c2453097c849e55ef559cef23d2659b9b60e68521433f530fb`다. 기존 임베딩 결과가 이미 있으면 새 출력 폴더를 `--output-dir`로 지정한다.
+
+첫 임베딩 실행에서 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` 가중치를 다운로드한다. 상품명과 설명을 줄바꿈으로 연결해 인코딩하며 모델 입력 최대 길이는 토큰 128개다. 두 데이터셋 모두 384차원, NaN·무한대 없음, ID 중복 없음, 원본 Parquet과 ID 순서 및 체크섬 일치를 확인했다. [모델과 고정 리비전](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42)
