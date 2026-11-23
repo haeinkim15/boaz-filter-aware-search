@@ -1,0 +1,285 @@
+const byId = (id) => document.getElementById(id);
+const listBody = byId("products");
+const filters = byId("filters");
+const previousButton = byId("previous");
+const nextButton = byId("next");
+const createDialog = byId("create-dialog");
+const createForm = byId("create-form");
+const detailDialog = byId("detail-dialog");
+const detailContent = byId("detail-content");
+const updateForm = byId("update-form");
+const deleteConfirm = byId("delete-confirm");
+const deleteButton = byId("delete-product");
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const number = new Intl.NumberFormat("ko-KR");
+const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+const pageSize = 20;
+
+let appliedFilters = new URLSearchParams();
+let pageOffset = 0;
+let listRequest;
+let detailRequest;
+let currentProduct;
+let detailPending = false;
+
+function setMessage(element, message = "") {
+  element.textContent = message;
+  element.hidden = !message;
+}
+
+async function api(path, { method = "GET", body, signal } = {}) {
+  const response = await fetch(path, {
+    method,
+    signal,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    let message = payload.detail;
+    if (Array.isArray(message)) {
+      message = message.map(({ loc, msg }) => {
+        const field = loc.slice(1).join(".");
+        return field ? `${field}: ${msg}` : msg;
+      }).join(" / ");
+    }
+    const error = new Error(message || "서버 요청에 실패했습니다.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.status === 204 ? undefined : response.json();
+}
+
+function textElement(tag, value, className = "") {
+  const element = document.createElement(tag);
+  element.textContent = value;
+  element.className = className;
+  return element;
+}
+
+function productRow(product) {
+  const row = document.createElement("tr");
+  const name = document.createElement("td");
+  name.append(
+    textElement("span", product.name, "product-name"),
+    textElement("span", `#${product.product_id} · ${product.parent_asin}`, "secondary"),
+  );
+  const embedding = document.createElement("td");
+  embedding.append(textElement(
+    "span", product.has_embedding ? "있음" : "없음", product.has_embedding ? "badge present" : "badge",
+  ));
+  const actions = document.createElement("td");
+  const detail = textElement("button", "상세");
+  detail.type = "button";
+  detail.setAttribute("aria-label", `${product.name} 상세`);
+  detail.addEventListener("click", () => openDetail(product.product_id));
+  actions.append(detail);
+  row.append(
+    name,
+    textElement("td", product.category),
+    textElement("td", usd.format(product.price / 100), "numeric"),
+    textElement("td", number.format(product.stock), "numeric"),
+    embedding,
+    actions,
+  );
+  return row;
+}
+
+async function loadPage(offset) {
+  listRequest?.abort();
+  const request = new AbortController();
+  listRequest = request;
+  previousButton.disabled = true;
+  nextButton.disabled = true;
+  listBody.replaceChildren();
+  byId("page-status").textContent = "";
+  byId("list-message").textContent = "상품을 불러오는 중입니다.";
+  const params = new URLSearchParams(appliedFilters);
+  params.set("limit", pageSize);
+  params.set("offset", offset);
+
+  try {
+    const page = await api(`/api/products?${params}`, { signal: request.signal });
+    if (request.signal.aborted) return;
+    if (offset && page.items.length === 0) {
+      return loadPage(0);
+    }
+    pageOffset = page.offset;
+    listBody.replaceChildren(...page.items.map(productRow));
+    byId("list-message").textContent = page.items.length ? "" : "조건에 맞는 상품이 없습니다.";
+    byId("page-status").textContent = page.items.length ? `${pageOffset + 1}–${pageOffset + page.items.length}번째 상품` : "";
+    previousButton.disabled = pageOffset === 0;
+    nextButton.disabled = !page.has_more;
+  } catch (error) {
+    if (request.signal.aborted) return;
+    byId("list-message").textContent = error.status === 503
+      ? "PostgreSQL에 연결할 수 없습니다. 서버 설정과 DB 실행 상태를 확인하세요."
+      : `상품을 불러오지 못했습니다. ${error.message}`;
+  }
+}
+
+filters.addEventListener("submit", (event) => {
+  event.preventDefault();
+  appliedFilters = new URLSearchParams();
+  for (const [key, value] of new FormData(filters)) {
+    if (value.trim()) appliedFilters.set(key, value.trim());
+  }
+  loadPage(0);
+});
+filters.addEventListener("reset", () => {
+  appliedFilters = new URLSearchParams();
+  loadPage(0);
+});
+previousButton.addEventListener("click", () => loadPage(Math.max(0, pageOffset - pageSize)));
+nextButton.addEventListener("click", () => loadPage(pageOffset + pageSize));
+
+for (const dialog of [createDialog, detailDialog]) {
+  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", (event) => {
+    if (dialog.querySelector("[data-close]").disabled) event.preventDefault();
+  });
+}
+
+byId("new-product").addEventListener("click", () => {
+  createForm.reset();
+  createForm.querySelector("details").open = false;
+  setMessage(createForm.querySelector(".form-error"));
+  createDialog.showModal();
+});
+
+createForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = new FormData(createForm);
+  const errorMessage = createForm.querySelector(".form-error");
+  const submit = createForm.querySelector("[type=submit]");
+  const close = createDialog.querySelector("[data-close]");
+  const payload = {
+    product_id: Number(form.get("product_id")),
+    parent_asin: form.get("parent_asin"),
+    name: form.get("name"),
+    description: form.get("description"),
+    price: Number(form.get("price")),
+    stock: Number(form.get("stock")),
+    category_path: form.get("category_path").split(/\r?\n/).map((part) => part.trim()).filter(Boolean),
+  };
+  const embedding = form.get("embedding").trim();
+  if (embedding) {
+    try {
+      payload.embedding = JSON.parse(embedding);
+    } catch {
+      setMessage(errorMessage, "임베딩을 JSON 배열 형식으로 입력하세요.");
+      return;
+    }
+  }
+  setMessage(errorMessage);
+  submit.disabled = true;
+  close.disabled = true;
+  try {
+    await api("/api/products", { method: "POST", body: payload });
+    createDialog.close();
+    setMessage(byId("notice"), "상품이 등록되었습니다.");
+    loadPage(0);
+  } catch (error) {
+    setMessage(errorMessage, error.status === 409 ? "이미 사용 중인 상품 ID 또는 Parent ASIN입니다." : error.message);
+  } finally {
+    submit.disabled = false;
+    close.disabled = false;
+  }
+});
+
+function displayDetail(product) {
+  currentProduct = product;
+  byId("detail-title").textContent = product.name;
+  byId("detail-meta").textContent = `#${product.product_id} · ${product.parent_asin}`;
+  byId("detail-description").textContent = product.description;
+  byId("detail-category").textContent = product.category_path.join(" / ");
+  byId("detail-embedding").textContent = product.has_embedding ? "있음" : "없음";
+  byId("detail-updated").textContent = dateTime.format(new Date(product.updated_at));
+  updateForm.elements.price.value = product.price;
+  updateForm.elements.stock.value = product.stock;
+  detailContent.hidden = false;
+}
+
+async function openDetail(productId) {
+  detailRequest?.abort();
+  const request = new AbortController();
+  detailRequest = request;
+  currentProduct = undefined;
+  detailContent.hidden = true;
+  deleteConfirm.hidden = true;
+  setMessage(updateForm.querySelector(".form-error"));
+  setMessage(byId("detail-message"), "상품을 불러오는 중입니다.");
+  byId("detail-title").textContent = "상품 상세";
+  detailDialog.showModal();
+  try {
+    const product = await api(`/api/products/${productId}`, { signal: request.signal });
+    if (request.signal.aborted) return;
+    setMessage(byId("detail-message"));
+    displayDetail(product);
+  } catch (error) {
+    if (!request.signal.aborted) setMessage(byId("detail-message"), error.message);
+  }
+}
+
+detailDialog.addEventListener("close", () => detailRequest?.abort());
+
+function setDetailPending(pending) {
+  detailPending = pending;
+  for (const button of detailDialog.querySelectorAll("button")) button.disabled = pending;
+}
+
+updateForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (detailPending) return;
+  const errorMessage = updateForm.querySelector(".form-error");
+  const payload = {};
+  for (const field of ["price", "stock"]) {
+    const value = Number(updateForm.elements[field].value);
+    if (value !== currentProduct[field]) payload[field] = value;
+  }
+  if (!Object.keys(payload).length) {
+    setMessage(errorMessage, "변경된 값이 없습니다.");
+    return;
+  }
+  setMessage(errorMessage);
+  setDetailPending(true);
+  try {
+    const product = await api(`/api/products/${currentProduct.product_id}`, { method: "PATCH", body: payload });
+    displayDetail(product);
+    deleteConfirm.hidden = true;
+    setMessage(byId("detail-message"), "상품이 수정되었습니다.");
+    loadPage(pageOffset);
+  } catch (error) {
+    setMessage(errorMessage, error.message);
+  } finally {
+    setDetailPending(false);
+  }
+});
+
+byId("show-delete").addEventListener("click", () => {
+  setMessage(deleteConfirm.querySelector(".form-error"));
+  deleteConfirm.hidden = false;
+  byId("cancel-delete").focus();
+});
+byId("cancel-delete").addEventListener("click", () => {
+  deleteConfirm.hidden = true;
+  byId("show-delete").focus();
+});
+deleteButton.addEventListener("click", async () => {
+  if (detailPending) return;
+  const errorMessage = deleteConfirm.querySelector(".form-error");
+  setMessage(errorMessage);
+  setDetailPending(true);
+  try {
+    await api(`/api/products/${currentProduct.product_id}`, { method: "DELETE" });
+    detailDialog.close();
+    setMessage(byId("notice"), "상품이 삭제되었습니다.");
+    loadPage(pageOffset);
+  } catch (error) {
+    setMessage(errorMessage, error.status === 409 ? "변경 이력이 있는 상품은 삭제할 수 없습니다." : error.message);
+  } finally {
+    setDetailPending(false);
+  }
+});
+
+loadPage(0);

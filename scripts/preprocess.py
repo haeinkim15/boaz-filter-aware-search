@@ -9,13 +9,16 @@ from tempfile import TemporaryDirectory
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+if __package__:
+    from .product_rules import POSTGRES_INT_MAX, category_from_path
+else:
+    from product_rules import POSTGRES_INT_MAX, category_from_path
+
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 BENCHMARK_SIZE = 30_000
 SAMPLE_SIZE = 1_000
 SEED = 42
-MAX_PRICE_CENTS = 2**31 - 1
-ROOT_CATEGORY = "Sports & Outdoors"
 CAMPING_CATEGORY = "Camping & Hiking"
 INPUT_COLUMNS = ["parent_asin", "title", "description", "features", "price", "categories"]
 PRODUCT_SCHEMA = pa.schema(
@@ -41,7 +44,7 @@ def price_in_cents(value):
         dollars = Decimal((value or "").strip())
     except InvalidOperation:
         return None
-    if not dollars.is_finite() or not 0 < dollars <= Decimal(MAX_PRICE_CENTS).scaleb(-2):
+    if not dollars.is_finite() or not 0 < dollars <= Decimal(POSTGRES_INT_MAX).scaleb(-2):
         return None
     cents = int((dollars * 100).to_integral_value(rounding=ROUND_HALF_UP))
     return cents if cents > 0 else None
@@ -80,16 +83,12 @@ def load_products(paths):
                     counts["duplicate_asin"] += 1
                     continue
 
-                # Use the second level below Sports & Outdoors when available.
-                subcategories = category_path
-                if category_path[0] == ROOT_CATEGORY and len(category_path) > 1:
-                    subcategories = category_path[1:]
                 products_by_asin[asin] = {
                     "parent_asin": asin,
                     "name": name,
                     "description": " ".join(text),
                     "price": price,
-                    "category": subcategories[min(1, len(subcategories) - 1)],
+                    "category": category_from_path(category_path),
                     "category_path": category_path,
                 }
 
