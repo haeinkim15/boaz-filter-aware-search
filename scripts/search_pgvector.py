@@ -10,30 +10,48 @@ class SearchFilters:
     category: str | None = None
     min_price: int | None = None
 
-    def sql(self):
-        clauses, values = [], []
+    def validate(self):
         if self.min_price is not None:
             if isinstance(self.min_price, bool) or not isinstance(self.min_price, int) or not 1 <= self.min_price <= 2**31 - 1:
                 raise ValueError("min_price must be a positive int32 in USD cents")
-            clauses.append("price >= %s")
-            values.append(self.min_price)
         if self.max_price is not None:
             if isinstance(self.max_price, bool) or not isinstance(self.max_price, int) or not 1 <= self.max_price <= 2**31 - 1:
                 raise ValueError("max_price must be a positive int32 in USD cents")
             if self.min_price is not None and self.min_price > self.max_price:
                 raise ValueError("min_price must be less than or equal to max_price")
+        if self.in_stock is not None and not isinstance(self.in_stock, bool):
+            raise ValueError("in_stock must be boolean or None")
+        if self.category is not None and (not isinstance(self.category, str) or not self.category.strip()):
+            raise ValueError("category must be a nonblank string")
+
+    def sql(self):
+        self.validate()
+        clauses, values = [], []
+        if self.min_price is not None:
+            clauses.append("price >= %s")
+            values.append(self.min_price)
+        if self.max_price is not None:
             clauses.append("price <= %s")
             values.append(self.max_price)
         if self.in_stock is not None:
-            if not isinstance(self.in_stock, bool):
-                raise ValueError("in_stock must be boolean or None")
             clauses.append("stock > 0" if self.in_stock else "stock = 0")
         if self.category is not None:
-            if not isinstance(self.category, str) or not self.category.strip():
-                raise ValueError("category must be a nonblank string")
             clauses.append("category = %s")
             values.append(self.category)
         return (" AND ".join(clauses) or "TRUE"), values
+
+
+def validate_search(query_vector, k, mode):
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 1000:
+        raise ValueError("k must be an integer between 1 and 1000")
+    if mode not in ("exact", "ann"):
+        raise ValueError("mode must be exact or ann")
+    vector = np.asarray(query_vector, dtype=np.float32)
+    if vector.shape != (384,) or not np.isfinite(vector).all():
+        raise ValueError("query_vector must contain 384 finite values")
+    if not np.isclose(np.linalg.norm(vector), 1.0, atol=1e-5):
+        raise ValueError("query_vector must be L2 normalized")
+    return vector
 
 
 def _search(conn, query_vector, filters=None, *, k=10, mode="exact",
@@ -48,19 +66,11 @@ def _search(conn, query_vector, filters=None, *, k=10, mode="exact",
 
     if not conn.autocommit or conn.info.transaction_status != TransactionStatus.IDLE:
         raise ValueError("Use an idle autocommit connection for isolated search settings")
-    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 1000:
-        raise ValueError("k must be an integer between 1 and 1000")
-    if mode not in ("exact", "ann"):
-        raise ValueError("mode must be exact or ann")
+    vector = validate_search(query_vector, k, mode)
     if iterative_scan not in ("off", "strict_order", "relaxed_order"):
         raise ValueError("Invalid iterative_scan")
     if isinstance(ef_search, bool) or not isinstance(ef_search, int) or not 1 <= ef_search <= 1000:
         raise ValueError("ef_search must be an integer between 1 and 1000")
-    vector = np.asarray(query_vector, dtype=np.float32)
-    if vector.shape != (384,) or not np.isfinite(vector).all():
-        raise ValueError("query_vector must contain 384 finite values")
-    if not np.isclose(np.linalg.norm(vector), 1.0, atol=1e-5):
-        raise ValueError("query_vector must be L2 normalized")
     where, params = (filters or SearchFilters()).sql()
     where = "embedding IS NOT NULL AND (" + where + ")"
     with conn.transaction():

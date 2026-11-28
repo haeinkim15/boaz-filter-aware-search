@@ -55,6 +55,32 @@ data/
 
 양쪽에서 가격 필터 단위는 **USD 센트**, 재고 보유 조건은 `stock > 0`이다. 예를 들어 50달러 이하는 `price <= 5000`이다. 검색어는 메타데이터의 동일 모델 리비전으로 정규화해 한 번 인코딩하고, 같은 질의 벡터를 두 시스템에 사용한다.
 
+## Qdrant 초기 적재와 검색 비교
+
+1,000건 Parquet과 임베딩을 준비한 뒤, 위의 PostgreSQL 실행 절차로 빈 개발 DB에 마이그레이션을 적용한다. `$env:POSTGRES_PASSWORD`와 `$env:DATABASE_URL`을 설정한 같은 PowerShell에서 다음을 실행한다.
+
+```powershell
+docker compose up -d qdrant
+Invoke-RestMethod http://127.0.0.1:6333/readyz
+uv sync --locked
+uv run --locked python -m scripts.seed_products
+uv run --locked python -m scripts.seed_qdrant
+```
+
+`readyz`가 응답하면 적재를 시작한다. Qdrant의 기본 주소는 `http://127.0.0.1:6333`, 기본 컬렉션은 `products`다. 다른 포트는 `QDRANT_PORT`, 별도 서버 주소는 `QDRANT_URL`로 설정한다. 두 적재 명령에 동일한 Parquet 경로를 넘기면 30,000건에도 적용할 수 있다. 각 데이터셋에는 별도 컬렉션을 쓰고 적재·검색 명령에 같은 `--collection` 값을 지정한다. Qdrant 적재가 중단되면 같은 번들로 다시 실행해 남은 배치를 적재할 수 있다. 재실행 시 번들의 가격·재고가 payload에 다시 반영된다.
+
+임베딩 생성용 `.venv-data`에서 `scripts/prepare_queries.py`로 질의 벡터를 한 번 만들거나, 팀에서 준비한 `data/queries/query_vectors.npy`를 사용한다. 실제 데이터에 있는 카테고리 값을 선택해 두 엔진의 후보 수와 정확 검색 Top-10 상품 ID 집합을 비교한다.
+
+```powershell
+.\.venv-data\Scripts\python.exe scripts\prepare_queries.py
+uv run --locked python -m scripts.search_qdrant --vector-file data/queries/query_vectors.npy `
+  --query-index 0 --max-price 5000 --in-stock --category 'Tents' --compare-pgvector
+```
+
+`same_eligible_count`와 `same_top_10_ids`가 `true`인지 확인한다. 정확 검색에서 10위 경계 점수가 동률이면 엔진별로 포함하는 상품 ID가 다를 수 있으므로 출력된 점수를 함께 본다. 가격 하한은 `--min-price`, 품절 필터는 `--no-in-stock`으로 지정한다. Qdrant만 조회할 때는 `--compare-pgvector`를 빼고, 후보 수도 필요하면 `--count`를 붙인다. 근사 검색은 `--mode ann --hnsw-ef 100`으로 실행한다.
+
+`uv run --locked python -m pytest tests/test_qdrant.py -q`는 기본으로 Qdrant 인메모리 모드를 사용한다. 실행 중인 개발용 Qdrant에 `QDRANT_TEST_URL`을 지정하면 임시 컬렉션에서 payload 인덱스까지 확인한다.
+
 ## 데이터 출처와 공유
 
 McAuley Lab의 **Amazon Reviews 2023** 중 `raw_meta_Sports_and_Outdoors` 상품 메타데이터의 첫 조각 `full-00000-of-00008.parquet`을 사용한다. 아래 파일 목록에서 첫 조각을 내려받아 `data/raw/`에 둔다. 원본은 198,428행이고, 전처리 기준을 통과한 고유 상품은 83,708건이었다. [공식 데이터셋](https://amazon-reviews-2023.github.io/) · [고정 리비전의 원본 파일 목록](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/tree/100524046db2ba65a5deb76ac87af7fdd8769f11/raw_meta_Sports_and_Outdoors)
