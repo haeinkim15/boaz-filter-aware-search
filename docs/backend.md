@@ -42,6 +42,7 @@ Invoke-RestMethod "$base/900000001" -Method Patch -ContentType 'application/json
 ## Parquet과 벡터 적재
 
 마이그레이션을 적용한 뒤 같은 `DATABASE_URL`로 프로젝트 루트에서 실행한다. 기본 입력은 `data/sample/products_1000.parquet`과 옆의 `products_1000_embeddings` 폴더다. 벡터 폴더가 다른 위치에 있으면 `--bundle <경로>`를 사용한다.
+기본 데이터가 아직 없다면 먼저 [README의 자동 설정 절차](../README.md#재생성-방법)를 실행한다. 이 절차는 데이터만 준비하며 DB 마이그레이션과 적재는 수행하지 않는다.
 
 ```powershell
 uv run --locked python -m scripts.seed_products

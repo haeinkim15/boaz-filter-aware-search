@@ -83,7 +83,7 @@ uv run --locked python -m scripts.search_qdrant --vector-file data/queries/query
 
 ## 데이터 출처와 공유
 
-McAuley Lab의 **Amazon Reviews 2023** 중 `raw_meta_Sports_and_Outdoors` 상품 메타데이터의 첫 조각 `full-00000-of-00008.parquet`을 사용한다. 아래 파일 목록에서 첫 조각을 내려받아 `data/raw/`에 둔다. 원본은 198,428행이고, 전처리 기준을 통과한 고유 상품은 83,708건이었다. [공식 데이터셋](https://amazon-reviews-2023.github.io/) · [고정 리비전의 원본 파일 목록](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/tree/100524046db2ba65a5deb76ac87af7fdd8769f11/raw_meta_Sports_and_Outdoors)
+McAuley Lab의 **Amazon Reviews 2023** 중 `raw_meta_Sports_and_Outdoors` 상품 메타데이터의 첫 조각 `full-00000-of-00008.parquet`을 사용한다. 설정 스크립트가 [고정 리비전의 원본 파일](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/resolve/100524046db2ba65a5deb76ac87af7fdd8769f11/raw_meta_Sports_and_Outdoors/full-00000-of-00008.parquet)을 내려받고 SHA-256을 확인한다. 원본은 198,428행이고, 전처리 기준을 통과한 고유 상품은 83,708건이었다. [공식 데이터셋](https://amazon-reviews-2023.github.io/) · [고정 리비전의 원본 파일 목록](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/tree/100524046db2ba65a5deb76ac87af7fdd8769f11/raw_meta_Sports_and_Outdoors)
 
 상품 원본과 데이터 산출물은 로컬 `data/`에 둔다. 배포자는 연구 목적을 중심으로 데이터를 공개했으며 데이터셋 사용 라이선스를 부여할 위치에 있지 않다고 밝혔다. 재배포 허용 범위를 확인하기 전에는 팀원이 공식 출처에서 직접 내려받아 재생성한다. 공유가 허용되면 접근을 제한한 팀 저장소에 같은 산출물 세트를 두고, B/C가 동일한 Parquet과 `embeddings.npy`의 SHA-256을 사용하는지 확인한다. [McAuley Lab의 라이선스 답변](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/discussions/1)
 
@@ -104,32 +104,19 @@ McAuley Lab의 **Amazon Reviews 2023** 중 `raw_meta_Sports_and_Outdoors` 상품
 
 ## 재생성 방법
 
-Windows PowerShell에서 프로젝트 루트를 기준으로 실행한다. `python --version`으로 Python 3.11이 선택됐는지 확인한다. 전처리와 임베딩 생성은 API의 `.venv`와 별도인 `.venv-data`에서 실행한다. 기존 데이터 생성 검증 환경은 Python 3.11.9, PyArrow 26.0.1, NumPy 2.4.6, Sentence Transformers 6.3.0이었다.
+Windows PowerShell에서 프로젝트 루트 기준으로 다음 명령을 실행하면 기본 데이터 준비를 자동화한다.
 
 ```powershell
-python -m venv .venv-data
-.\.venv-data\Scripts\python.exe -m pip install -r requirements.txt
-New-Item -ItemType Directory -Force data\raw | Out-Null
+python scripts\setup_sample_data.py
 ```
 
-원본 파일을 `data/raw/full-00000-of-00008.parquet`에 저장한 뒤 실행한다.
+스크립트는 Python 3.11 또는 3.12를 확인하고, `.venv-data`를 생성해 데이터 의존성을 설치한다. 고정 리비전 원본을 `data/raw/`에 다운로드하고 SHA-256을 확인한 뒤, 전처리와 기본 1,000건 임베딩을 생성한다. 기존 원본 파일의 체크섬이 다르거나 불완전한 산출물이 있으면 덮어쓰지 않고 중단한다. `data/raw/`에는 지정된 원본 Parquet 하나만 두어야 한다. 모델 가중치는 첫 임베딩 실행 시 다운로드된다.
+
+설정 스크립트는 1,000건과 30,000건의 Parquet을 모두 만들지만, 임베딩은 기본 샘플만 생성한다. 30,000건 임베딩이 필요하면 별도로 실행한다.
 
 ```powershell
-# 원본 확인
-Get-FileHash data\raw\full-00000-of-00008.parquet -Algorithm SHA256
-
-# 상품 Parquet 두 개 생성
-.\.venv-data\Scripts\python.exe scripts\preprocess.py
-
-# 모델 캐시를 이 프로젝트의 가상환경 안에 저장
-$env:HF_HUB_CACHE = Join-Path (Get-Location) '.venv-data\huggingface\hub'
-
-# 개발용 1,000건과 벤치마크용 30,000건의 임베딩 생성
-.\.venv-data\Scripts\python.exe scripts\generate_embeddings.py
 .\.venv-data\Scripts\python.exe scripts\generate_embeddings.py data\processed\products_30000.parquet
 ```
-
-원본 SHA-256은 `fbcc7e0b913413c2453097c849e55ef559cef23d2659b9b60e68521433f530fb`다. 기존 임베딩 결과가 이미 있으면 새 출력 폴더를 `--output-dir`로 지정한다.
 
 첫 임베딩 실행에서 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` 가중치를 다운로드한다. 상품명과 설명을 줄바꿈으로 연결해 인코딩하며 모델 입력 최대 길이는 토큰 128개다. 두 데이터셋 모두 384차원, NaN·무한대 없음, ID 중복 없음, 원본 Parquet과 ID 순서 및 체크섬 일치를 확인했다. [모델과 고정 리비전](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42)
 

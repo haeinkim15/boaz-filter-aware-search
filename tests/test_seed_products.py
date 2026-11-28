@@ -55,6 +55,14 @@ def test_rejects_mismatched_file_hash(bundle_paths):
         load_bundle(parquet, bundle)
 
 
+def test_missing_metadata_explains_how_to_generate_bundle(bundle_paths):
+    parquet, bundle = bundle_paths
+    (bundle / "embedding_metadata.json").unlink()
+
+    with pytest.raises(FileNotFoundError, match="generate_embeddings.py"):
+        load_bundle(parquet, bundle)
+
+
 def test_rejects_out_of_order_vector_ids(bundle_paths):
     parquet, bundle = bundle_paths
     np.save(bundle / "product_ids.npy", np.array([17, 3], dtype=np.int64), allow_pickle=False)
