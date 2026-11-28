@@ -1,10 +1,13 @@
-from sqlalchemy import ARRAY, Column, DateTime, Integer, MetaData, Table, Text, delete, insert, select, update
+from __future__ import annotations
+
+from sqlalchemy import ARRAY, Column, DateTime, Integer, MetaData, Table, Text, case, delete, func, insert, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
 from pgvector.sqlalchemy import VECTOR
 
 from app.schemas import EMBEDDING_DIMENSION, ProductCreate, ProductFilters, ProductPage, ProductPatch, ProductRead
+from app.jobs import embedding_jobs, qdrant_sync_jobs
 
 products = Table(
     "products",
@@ -32,6 +35,19 @@ product_columns = (
     products.c.category_path,
     products.c.embedding.is_not(None).label("has_embedding"),
     products.c.updated_at,
+    case(
+        (products.c.embedding.is_not(None), "ready"),
+        else_=func.coalesce(select(embedding_jobs.c.status).where(
+            embedding_jobs.c.product_id == products.c.product_id,
+        ).correlate(products).scalar_subquery(), "pending"),
+    ).label("embedding_status"),
+    case(
+        (products.c.embedding.is_(None), "waiting_embedding"),
+        else_=func.coalesce(select(case(
+            (qdrant_sync_jobs.c.status == "done", "ready"), else_=qdrant_sync_jobs.c.status,
+        )).where(qdrant_sync_jobs.c.product_id == products.c.product_id)
+          .correlate(products).scalar_subquery(), "pending"),
+    ).label("qdrant_status"),
 )
 
 
@@ -82,6 +98,14 @@ class ProductRepository:
         with self.engine.connect() as connection:
             row = connection.execute(statement).mappings().one_or_none()
         return ProductRead.model_validate(row) if row is not None else None
+
+    def get_many(self, product_ids: list[int]) -> dict[int, ProductRead]:
+        if not product_ids:
+            return {}
+        statement = select(*product_columns).where(products.c.product_id.in_(product_ids))
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+        return {row["product_id"]: ProductRead.model_validate(row) for row in rows}
 
     def update(self, product_id: int, changes: ProductPatch) -> ProductRead | None:
         statement = (

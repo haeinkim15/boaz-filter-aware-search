@@ -20,7 +20,16 @@ BATCH_SIZE = 1_000
 
 
 def load_bundle(parquet: Path, bundle: Path) -> list[dict]:
-    metadata = json.loads((bundle / "embedding_metadata.json").read_text(encoding="utf-8"))
+    metadata_path = bundle / "embedding_metadata.json"
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            f"Embedding metadata is missing at {metadata_path}. In PowerShell, generate the bundle with "
+            f"`.\\.venv-data\\Scripts\\python.exe scripts\\generate_embeddings.py \"{parquet}\"`; "
+            "see the data regeneration instructions in README.md."
+        ) from error
+
     with parquet.open("rb") as source:
         source_hash = hashlib.file_digest(source, "sha256").hexdigest()
         if not isinstance(metadata, dict) or metadata.get("source_sha256") != source_hash:

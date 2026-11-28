@@ -41,6 +41,15 @@ h2 { font-size: 1.35rem; overflow-wrap: anywhere; }
   gap: .85rem;
   padding: 1.2rem;
 }
+.search-controls {
+  display: grid;
+  grid-template-columns: minmax(13rem, 2fr) repeat(4, minmax(6rem, 1fr));
+  gap: .85rem;
+  grid-column: 1 / -1;
+  align-items: end;
+}
+.search-help { grid-column: 1 / -1; color: var(--muted); font-size: .875rem; line-height: 1.6; }
+.search-summary { padding: .8rem 1.2rem; color: var(--accent-dark); background: #f0f9f6; font-size: .875rem; line-height: 1.7; }
 label { display: grid; gap: .35rem; font-size: .875rem; font-weight: 650; }
 input, select, textarea, button {
   font: inherit;
@@ -67,7 +76,7 @@ button:disabled { opacity: .5; cursor: default; }
 .danger { color: var(--danger); border-color: #deacaf; }
 .danger:hover:not(:disabled) { background: #fff0f0; }
 
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; }
 table { border-collapse: collapse; width: 100%; min-width: 39rem; text-align: left; }
 th { background: #eaf1f4; color: #30475b; font-size: .875rem; white-space: nowrap; }
 th, td { padding: .8rem 1.2rem; border-block: 1px solid var(--line); }
@@ -104,6 +113,8 @@ details[open] summary { margin-bottom: .65rem; }
 
 @media (max-width: 62rem) {
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .query-field { grid-column: 1 / -1; }
   .filter-actions { grid-column: 1 / -1; }
 }
 

@@ -16,11 +16,34 @@ const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeSty
 const pageSize = 20;
 
 let appliedFilters = new URLSearchParams();
+let appliedSearch = null;
 let pageOffset = 0;
 let listRequest;
 let detailRequest;
 let currentProduct;
 let detailPending = false;
+let refreshTimer;
+let detailStatusTimer;
+
+function embeddingLabel(product) {
+  if (product.has_embedding) return "pgvector 준비 완료";
+  return {pending: "임베딩 대기", running: "임베딩 생성 중", failed: "임베딩 생성 실패"}[product.embedding_status] || "임베딩 대기";
+}
+
+function qdrantLabel(product) {
+  return {waiting_embedding: "임베딩 생성 후 반영", pending: "Qdrant 반영 대기", running: "Qdrant 반영 중",
+    ready: "Qdrant 준비 완료", failed: "Qdrant 반영 실패"}[product.qdrant_status] || "Qdrant 반영 대기";
+}
+
+function hasPendingWork(product) {
+  return ["pending", "running"].includes(product.embedding_status) ||
+    ["pending", "running"].includes(product.qdrant_status);
+}
+
+function scheduleRefresh(items) {
+  clearTimeout(refreshTimer);
+  if (items.some(hasPendingWork)) refreshTimer = setTimeout(() => loadPage(pageOffset), 3000);
+}
 
 function setMessage(element, message = "") {
   element.textContent = message;
@@ -57,17 +80,18 @@ function textElement(tag, value, className = "") {
   return element;
 }
 
-function productRow(product) {
+function productRow(product, rank) {
   const row = document.createElement("tr");
   const name = document.createElement("td");
   name.append(
     textElement("span", product.name, "product-name"),
-    textElement("span", `#${product.product_id} · ${product.parent_asin}`, "secondary"),
+    textElement("span", `${rank ? `${rank}위 · ` : ""}#${product.product_id} · ${product.parent_asin}`, "secondary"),
   );
   const embedding = document.createElement("td");
   embedding.append(textElement(
-    "span", product.has_embedding ? "있음" : "없음", product.has_embedding ? "badge present" : "badge",
+    "span", embeddingLabel(product), product.has_embedding ? "badge present" : "badge",
   ));
+  embedding.append(textElement("span", qdrantLabel(product), "secondary"));
   const actions = document.createElement("td");
   const detail = textElement("button", "상세");
   detail.type = "button";
@@ -80,15 +104,21 @@ function productRow(product) {
     textElement("td", usd.format(product.price / 100), "numeric"),
     textElement("td", number.format(product.stock), "numeric"),
     embedding,
-    actions,
   );
+  if (appliedSearch) row.append(textElement("td", product.score.toFixed(4), "numeric"));
+  row.append(actions);
   return row;
 }
 
 async function loadPage(offset) {
+  clearTimeout(refreshTimer);
+  if (appliedSearch) return loadSearch();
   listRequest?.abort();
   const request = new AbortController();
   listRequest = request;
+  byId("score-heading").hidden = true;
+  byId("pagination-controls").hidden = false;
+  setMessage(byId("search-summary"));
   previousButton.disabled = true;
   nextButton.disabled = true;
   listBody.replaceChildren();
@@ -105,11 +135,12 @@ async function loadPage(offset) {
       return loadPage(0);
     }
     pageOffset = page.offset;
-    listBody.replaceChildren(...page.items.map(productRow));
+    listBody.replaceChildren(...page.items.map((product) => productRow(product)));
     byId("list-message").textContent = page.items.length ? "" : "조건에 맞는 상품이 없습니다.";
     byId("page-status").textContent = page.items.length ? `${pageOffset + 1}–${pageOffset + page.items.length}번째 상품` : "";
     previousButton.disabled = pageOffset === 0;
     nextButton.disabled = !page.has_more;
+    scheduleRefresh(page.items);
   } catch (error) {
     if (request.signal.aborted) return;
     byId("list-message").textContent = error.status === 503
@@ -118,16 +149,83 @@ async function loadPage(offset) {
   }
 }
 
+async function loadSearch() {
+  clearTimeout(refreshTimer);
+  listRequest?.abort();
+  const request = new AbortController();
+  listRequest = request;
+  const search = { ...appliedSearch };
+  for (const [key, value] of appliedFilters) {
+    search[key] = key === "in_stock" ? value === "true" : key === "category" ? value : Number(value);
+  }
+  pageOffset = 0;
+  previousButton.disabled = true;
+  nextButton.disabled = true;
+  byId("score-heading").hidden = false;
+  byId("pagination-controls").hidden = true;
+  byId("search-submit").disabled = true;
+  filters.setAttribute("aria-busy", "true");
+  listBody.replaceChildren();
+  byId("page-status").textContent = "";
+  setMessage(byId("search-summary"));
+  byId("list-message").textContent = "유사한 상품을 찾고 있습니다. 첫 텍스트 검색은 모델 준비로 시간이 걸릴 수 있습니다.";
+  try {
+    const result = await api("/api/search", { method: "POST", body: search, signal: request.signal });
+    if (request.signal.aborted) return;
+    listBody.replaceChildren(...result.items.map((product, index) => productRow(product, index + 1)));
+    byId("list-message").textContent = result.items.length ? "" : "조건에 맞는 검색 결과가 없습니다.";
+    byId("page-status").textContent = `유사도순 상위 ${result.items.length}개 / 요청 ${result.k}개`;
+    const engine = result.engine === "qdrant" ? "Qdrant" : "pgvector";
+    const mode = result.mode === "exact" ? "정확 검색" : "근사 검색";
+    const times = result.timings;
+    let summary = `${engine} · ${mode} · 검색 ${times.search_ms.toFixed(1)} ms · 인코딩 ${times.encode_ms.toFixed(1)} ms · 전체 ${times.total_ms.toFixed(1)} ms. 유사도는 값이 클수록 비슷합니다.`;
+    if (result.unavailable_count) summary += ` 삭제되었거나 조회할 수 없는 상품 ${result.unavailable_count}개를 제외했습니다.`;
+    setMessage(byId("search-summary"), summary);
+    scheduleRefresh(result.items);
+  } catch (error) {
+    if (!request.signal.aborted) byId("list-message").textContent = `검색하지 못했습니다. ${error.message}`;
+  } finally {
+    if (listRequest === request) {
+      byId("search-submit").disabled = false;
+      filters.removeAttribute("aria-busy");
+    }
+  }
+}
+
+function updateSearchControls() {
+  const hasQuery = Boolean(filters.elements.query.value.trim());
+  const isAnn = filters.elements.mode.value === "ann";
+  byId("ef-control").hidden = !hasQuery || !isAnn;
+  filters.elements.k.disabled = !hasQuery;
+  filters.elements.ef_search.disabled = !hasQuery || !isAnn;
+  byId("qdrant-note").hidden = !hasQuery || filters.elements.engine.value !== "qdrant";
+  byId("search-submit").textContent = hasQuery ? "벡터 검색" : "조회";
+}
+
+filters.addEventListener("input", updateSearchControls);
+filters.addEventListener("change", updateSearchControls);
 filters.addEventListener("submit", (event) => {
   event.preventDefault();
   appliedFilters = new URLSearchParams();
-  for (const [key, value] of new FormData(filters)) {
-    if (value.trim()) appliedFilters.set(key, value.trim());
+  const form = new FormData(filters);
+  for (const key of ["category", "min_price", "max_price", "in_stock"]) {
+    const value = form.get(key).trim();
+    if (value) appliedFilters.set(key, value);
   }
+  const query = form.get("query").trim();
+  appliedSearch = query ? {
+    query, engine: form.get("engine"), mode: form.get("mode"), k: Number(form.get("k")),
+    ef_search: Number(filters.elements.ef_search.value),
+  } : null;
   loadPage(0);
 });
 filters.addEventListener("reset", () => {
   appliedFilters = new URLSearchParams();
+  appliedSearch = null;
+  byId("search-submit").disabled = false;
+  filters.removeAttribute("aria-busy");
+  // The reset event fires before the browser restores the form's default values.
+  setTimeout(updateSearchControls, 0);
   loadPage(0);
 });
 previousButton.addEventListener("click", () => loadPage(Math.max(0, pageOffset - pageSize)));
@@ -175,9 +273,11 @@ createForm.addEventListener("submit", async (event) => {
   submit.disabled = true;
   close.disabled = true;
   try {
-    await api("/api/products", { method: "POST", body: payload });
+    const product = await api("/api/products", { method: "POST", body: payload });
     createDialog.close();
-    setMessage(byId("notice"), "상품이 등록되었습니다.");
+    setMessage(byId("notice"), product.has_embedding
+      ? "상품이 등록되었습니다. Qdrant 반영을 기다리고 있습니다."
+      : "상품이 등록되었습니다. 임베딩 생성 후 두 검색 엔진에 순서대로 반영됩니다.");
     loadPage(0);
   } catch (error) {
     setMessage(errorMessage, error.status === 409 ? "이미 사용 중인 상품 ID 또는 Parent ASIN입니다." : error.message);
@@ -193,14 +293,31 @@ function displayDetail(product) {
   byId("detail-meta").textContent = `#${product.product_id} · ${product.parent_asin}`;
   byId("detail-description").textContent = product.description;
   byId("detail-category").textContent = product.category_path.join(" / ");
-  byId("detail-embedding").textContent = product.has_embedding ? "있음" : "없음";
+  displaySearchState(product);
   byId("detail-updated").textContent = dateTime.format(new Date(product.updated_at));
   updateForm.elements.price.value = product.price;
   updateForm.elements.stock.value = product.stock;
   detailContent.hidden = false;
 }
 
+function displaySearchState(product) {
+  byId("detail-embedding").textContent = embeddingLabel(product);
+  byId("detail-qdrant").textContent = qdrantLabel(product);
+  clearTimeout(detailStatusTimer);
+  if (hasPendingWork(product) && detailDialog.open) {
+    detailStatusTimer = setTimeout(async () => {
+      try {
+        const latest = await api(`/api/products/${product.product_id}`, {signal: detailRequest.signal});
+        if (detailDialog.open && currentProduct?.product_id === latest.product_id) displaySearchState(latest);
+      } catch (error) {
+        if (error.name !== "AbortError") setMessage(byId("detail-message"), error.message);
+      }
+    }, 3000);
+  }
+}
+
 async function openDetail(productId) {
+  clearTimeout(detailStatusTimer);
   detailRequest?.abort();
   const request = new AbortController();
   detailRequest = request;
@@ -221,7 +338,10 @@ async function openDetail(productId) {
   }
 }
 
-detailDialog.addEventListener("close", () => detailRequest?.abort());
+detailDialog.addEventListener("close", () => {
+  detailRequest?.abort();
+  clearTimeout(detailStatusTimer);
+});
 
 function setDetailPending(pending) {
   detailPending = pending;
@@ -282,4 +402,5 @@ deleteButton.addEventListener("click", async () => {
   }
 });
 
+updateSearchControls();
 loadPage(0);

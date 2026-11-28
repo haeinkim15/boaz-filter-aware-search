@@ -24,6 +24,23 @@
 
     <section class="panel" aria-label="상품 목록">
       <form class="filters" id="filters">
+        <div class="search-controls">
+          <label class="query-field">벡터 검색
+            <input name="query" type="search" maxlength="1000" placeholder="예: 가벼운 캠핑 의자" aria-describedby="search-help">
+          </label>
+          <label>검색 엔진
+            <select name="engine"><option value="qdrant">Qdrant</option><option value="pgvector">pgvector</option></select>
+          </label>
+          <label>검색 모드
+            <select name="mode"><option value="exact">정확 검색</option><option value="ann">근사 검색</option></select>
+          </label>
+          <label>결과 수 <input name="k" type="number" min="1" max="100" step="1" value="10" required></label>
+          <label id="ef-control" hidden>탐색 범위 (ef)
+            <input name="ef_search" type="number" min="1" max="1000" step="1" value="100" required disabled>
+          </label>
+        </div>
+        <p class="search-help" id="search-help">검색어를 입력하면 의미가 비슷한 상품을 유사도순으로 찾습니다. 비워 두면 일반 상품 목록을 조회합니다.</p>
+        <p class="search-help" id="qdrant-note" hidden>가격·재고 변경은 Qdrant에 순서대로 반영됩니다. 반영 대기 중에는 검색 조건과 현재 상품 정보가 다를 수 있습니다.</p>
         <label>카테고리 <input name="category" placeholder="예: Tents"></label>
         <label>최소 가격 (USD 센트) <input name="min_price" type="number" min="1" max="2147483647" step="1"></label>
         <label>최대 가격 (USD 센트) <input name="max_price" type="number" min="1" max="2147483647" step="1"></label>
@@ -35,7 +52,7 @@
           </select>
         </label>
         <div class="filter-actions">
-          <button type="submit" class="primary">필터 적용</button>
+          <button type="submit" class="primary" id="search-submit">조회</button>
           <button type="reset">초기화</button>
         </div>
       </form>
@@ -48,7 +65,8 @@
               <th scope="col">카테고리</th>
               <th scope="col" class="numeric">가격 (USD)</th>
               <th scope="col" class="numeric">재고</th>
-              <th scope="col">임베딩</th>
+              <th scope="col">검색 준비</th>
+              <th scope="col" class="numeric" id="score-heading" hidden>코사인 유사도</th>
               <th scope="col"><span class="sr-only">작업</span></th>
             </tr>
           </thead>
@@ -56,9 +74,10 @@
         </table>
       </div>
       <p id="list-message" class="list-message" role="status"></p>
+      <p id="search-summary" class="search-summary" role="status" hidden></p>
       <div class="pagination">
         <p id="page-status" aria-live="polite"></p>
-        <div class="actions">
+        <div class="actions" id="pagination-controls">
           <button type="button" id="previous" disabled>이전</button>
           <button type="button" id="next" disabled>다음</button>
         </div>
@@ -84,7 +103,7 @@
         <label>재고 <input name="stock" type="number" min="0" max="2147483647" step="1" required></label>
       </div>
       <details>
-        <summary>임베딩 입력 (선택)</summary>
+        <summary>임베딩 직접 입력 (고급 · 생략하면 자동 생성)</summary>
         <label>384차원 JSON 배열 <textarea name="embedding" rows="3"></textarea></label>
       </details>
       <p class="form-error" role="alert" hidden></p>
@@ -105,7 +124,8 @@
       </div>
       <dl class="metadata">
         <div><dt>카테고리 경로</dt><dd id="detail-category"></dd></div>
-        <div><dt>임베딩</dt><dd id="detail-embedding"></dd></div>
+        <div><dt>임베딩 · pgvector</dt><dd id="detail-embedding"></dd></div>
+        <div><dt>Qdrant 반영</dt><dd id="detail-qdrant"></dd></div>
         <div><dt>변경 시각</dt><dd id="detail-updated"></dd></div>
       </dl>
       <form id="update-form" class="stack">

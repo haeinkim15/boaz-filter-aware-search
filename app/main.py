@@ -12,6 +12,8 @@ from sqlalchemy.exc import OperationalError
 from app.db import database_url, open_engine
 from app.products import ProductConflict, ProductRepository
 from app.schemas import ProductCreate, ProductFilters, ProductID, ProductPage, ProductPatch, ProductRead, require_update
+from app.schemas import VectorSearchRequest, VectorSearchResponse
+from app.search import SearchService, SearchUnavailable
 
 STATIC_DIR = Path(__file__).with_name("static")
 
@@ -21,9 +23,11 @@ async def lifespan(app: FastAPI):
     url = database_url()
     engine = open_engine(url) if url else None
     app.state.engine = engine
+    app.state.search = SearchService(engine)
     try:
         yield
     finally:
+        app.state.search.close()
         if engine is not None:
             engine.dispose()
 
@@ -52,6 +56,24 @@ async def unavailable_database(_request: Request, _error: OperationalError):
 @app.exception_handler(ProductConflict)
 async def conflicting_product(_request: Request, error: ProductConflict):
     return JSONResponse(status_code=409, content={"detail": str(error)})
+
+
+@app.exception_handler(SearchUnavailable)
+async def unavailable_search(_request: Request, error: SearchUnavailable):
+    return JSONResponse(status_code=503, content={"detail": str(error)})
+
+
+def get_search_service(request: Request) -> SearchService:
+    if request.app.state.engine is None:
+        raise HTTPException(status_code=503, detail="Set DATABASE_URL to connect to PostgreSQL.")
+    return request.app.state.search
+
+
+@app.post("/api/search", tags=["search"], responses={503: {"description": "Search engine or encoder unavailable"}})
+def search_products(
+    data: VectorSearchRequest, service: Annotated[SearchService, Depends(get_search_service)],
+) -> VectorSearchResponse:
+    return service.search(data)
 
 
 def get_repository(request: Request) -> ProductRepository:

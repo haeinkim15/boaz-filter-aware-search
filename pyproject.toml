@@ -10,10 +10,14 @@ dependencies = [
     "psycopg[binary]>=3.2,<4",
     "pyarrow>=19,<27",
     "pydantic>=2.10,<3",
+    "qdrant-client>=1.18,<1.19",
     "sqlalchemy>=2.0,<2.1",
     "typing-extensions>=4.12,<5",
     "uvicorn>=0.34,<1",
 ]
+
+[project.optional-dependencies]
+search = ["sentence-transformers>=6.3,<7"]
 
 [dependency-groups]
 dev = [
