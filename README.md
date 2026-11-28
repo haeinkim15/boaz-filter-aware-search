@@ -2,6 +2,28 @@
 
 BOAZ Engineering 4인 팀의 3주 미니프로젝트다. 같은 상품과 벡터로 PostgreSQL + pgvector(B)와 PostgreSQL + Qdrant(C)의 필터 검색을 비교한다. 가격·재고·카테고리 조건의 선택도가 50%, 10%, 1%, 0.1%일 때 정확 검색 Top-10을 기준으로 Recall@10과 p95 응답 시간을 측정한다. 이후 가격·재고 변경이 검색 결과에 반영되는 시간도 비교한다.
 
+## 상품 카탈로그 실행
+
+Python 3.11 또는 3.12, `uv`, pgvector 0.8.7이 설치된 PostgreSQL 17을 사용한다. PowerShell에서 프로젝트 루트로 이동한 뒤 빈 개발용 데이터베이스에 연결한다. 마이그레이션을 실행하는 역할에는 테이블과 인덱스를 만들 권한이 필요하다. `vector` 확장을 만들 권한이 별도로 필요하면 DB 관리자가 해당 데이터베이스에 먼저 `CREATE EXTENSION vector`를 실행한다.
+
+```powershell
+uv sync --locked
+$env:DATABASE_URL = 'postgresql+psycopg://boaz:your-password@127.0.0.1:5432/boaz'
+uv run --locked alembic upgrade head
+uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+웹 UI는 `http://127.0.0.1:8000/`, Swagger UI는 `http://127.0.0.1:8000/docs`에서 연다. 빈 DB에서도 임베딩 없이 상품을 바로 등록할 수 있다. 접속 URL 예제의 계정·암호·포트는 실제 DB 설정으로 바꾼다. 암호에 URL 예약 문자가 있으면 퍼센트 인코딩한다.
+
+Docker를 사용할 수 있는 환경에서는 기존 DB 대신 `compose.yaml`로 개발용 PostgreSQL을 시작할 수 있다. 같은 PowerShell에서 위의 `DATABASE_URL`을 이 DB에 맞춘 뒤 마이그레이션과 API를 실행한다.
+
+```powershell
+$env:POSTGRES_PASSWORD = 'your-password'
+docker compose up -d --wait db
+```
+
+API 예제, 초기 적재, 검증 명령은 [백엔드 개발 가이드](docs/backend.md)에 있다. [DB 스키마](docs/db_schema.md)에서 트리거와 향후 Qdrant 매핑을 확인할 수 있다.
+
 ## B/C 적재용 데이터
 
 처음에는 개발용 1,000건으로 적재와 검색을 확인하고, 벤치마크에는 30,000건을 사용한다. 각 데이터셋의 Parquet과 임베딩 폴더를 한 세트로 다룬다. 아래 파일은 원본을 받은 뒤 스크립트로 생성할 수 있다.
@@ -37,7 +59,7 @@ data/
 
 McAuley Lab의 **Amazon Reviews 2023** 중 `raw_meta_Sports_and_Outdoors` 상품 메타데이터의 첫 조각 `full-00000-of-00008.parquet`을 사용한다. 아래 파일 목록에서 첫 조각을 내려받아 `data/raw/`에 둔다. 원본은 198,428행이고, 전처리 기준을 통과한 고유 상품은 83,708건이었다. [공식 데이터셋](https://amazon-reviews-2023.github.io/) · [고정 리비전의 원본 파일 목록](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/tree/100524046db2ba65a5deb76ac87af7fdd8769f11/raw_meta_Sports_and_Outdoors)
 
-GitHub에는 `scripts/preprocess.py`, `scripts/generate_embeddings.py`, `requirements.txt`, `README.md`, `.gitignore`를 올린다. 배포자는 연구 목적을 중심으로 데이터를 공개했으며 데이터셋 사용 라이선스를 부여할 위치에 있지 않다고 밝혔다. 재배포 허용 범위를 확인하기 전에는 팀원이 공식 출처에서 직접 내려받아 재생성한다. 공유가 허용되면 접근을 제한한 팀 저장소에 같은 산출물 세트를 두고, B/C가 동일한 Parquet과 `embeddings.npy`의 SHA-256을 사용하는지 확인한다. [McAuley Lab의 라이선스 답변](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/discussions/1)
+상품 원본과 데이터 산출물은 로컬 `data/`에 둔다. 배포자는 연구 목적을 중심으로 데이터를 공개했으며 데이터셋 사용 라이선스를 부여할 위치에 있지 않다고 밝혔다. 재배포 허용 범위를 확인하기 전에는 팀원이 공식 출처에서 직접 내려받아 재생성한다. 공유가 허용되면 접근을 제한한 팀 저장소에 같은 산출물 세트를 두고, B/C가 동일한 Parquet과 `embeddings.npy`의 SHA-256을 사용하는지 확인한다. [McAuley Lab의 라이선스 답변](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/discussions/1)
 
 ## 상품 스키마와 전처리
 
@@ -56,11 +78,11 @@ GitHub에는 `scripts/preprocess.py`, `scripts/generate_embeddings.py`, `require
 
 ## 재생성 방법
 
-Windows PowerShell에서 프로젝트 루트를 기준으로 실행한다. `python --version`으로 Python 3.11이 선택됐는지 확인한다. 검증 환경은 Python 3.11.9, PyArrow 26.0.1, NumPy 2.4.6, Sentence Transformers 6.3.0이었다.
+Windows PowerShell에서 프로젝트 루트를 기준으로 실행한다. `python --version`으로 Python 3.11이 선택됐는지 확인한다. 전처리와 임베딩 생성은 API의 `.venv`와 별도인 `.venv-data`에서 실행한다. 기존 데이터 생성 검증 환경은 Python 3.11.9, PyArrow 26.0.1, NumPy 2.4.6, Sentence Transformers 6.3.0이었다.
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+python -m venv .venv-data
+.\.venv-data\Scripts\python.exe -m pip install -r requirements.txt
 New-Item -ItemType Directory -Force data\raw | Out-Null
 ```
 
@@ -71,14 +93,14 @@ New-Item -ItemType Directory -Force data\raw | Out-Null
 Get-FileHash data\raw\full-00000-of-00008.parquet -Algorithm SHA256
 
 # 상품 Parquet 두 개 생성
-.\.venv\Scripts\python.exe scripts\preprocess.py
+.\.venv-data\Scripts\python.exe scripts\preprocess.py
 
 # 모델 캐시를 이 프로젝트의 가상환경 안에 저장
-$env:HF_HUB_CACHE = Join-Path (Get-Location) '.venv\huggingface\hub'
+$env:HF_HUB_CACHE = Join-Path (Get-Location) '.venv-data\huggingface\hub'
 
 # 개발용 1,000건과 벤치마크용 30,000건의 임베딩 생성
-.\.venv\Scripts\python.exe scripts\generate_embeddings.py
-.\.venv\Scripts\python.exe scripts\generate_embeddings.py data\processed\products_30000.parquet
+.\.venv-data\Scripts\python.exe scripts\generate_embeddings.py
+.\.venv-data\Scripts\python.exe scripts\generate_embeddings.py data\processed\products_30000.parquet
 ```
 
 원본 SHA-256은 `fbcc7e0b913413c2453097c849e55ef559cef23d2659b9b60e68521433f530fb`다. 기존 임베딩 결과가 이미 있으면 새 출력 폴더를 `--output-dir`로 지정한다.

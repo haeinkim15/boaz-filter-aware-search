@@ -1,0 +1,113 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import AfterValidator
+from sqlalchemy.exc import OperationalError
+
+from app.db import database_url, open_engine
+from app.products import ProductConflict, ProductRepository
+from app.schemas import ProductCreate, ProductFilters, ProductID, ProductPage, ProductPatch, ProductRead, require_update
+
+STATIC_DIR = Path(__file__).with_name("static")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    url = database_url()
+    engine = open_engine(url) if url else None
+    app.state.engine = engine
+    try:
+        yield
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+
+app = FastAPI(title="BOAZ Product Catalog", version="0.1.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, error: RequestValidationError):
+    # Echoing raw input can make invalid non-finite numbers fail JSON serialization.
+    details = [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]
+    return JSONResponse(status_code=422, content={"detail": details})
+
+
+@app.exception_handler(OperationalError)
+async def unavailable_database(_request: Request, _error: OperationalError):
+    return JSONResponse(status_code=503, content={"detail": "PostgreSQL is unavailable."})
+
+
+@app.exception_handler(ProductConflict)
+async def conflicting_product(_request: Request, error: ProductConflict):
+    return JSONResponse(status_code=409, content={"detail": str(error)})
+
+
+def get_repository(request: Request) -> ProductRepository:
+    engine = request.app.state.engine
+    if engine is None:
+        raise HTTPException(status_code=503, detail="Set DATABASE_URL to connect to PostgreSQL.")
+    return ProductRepository(engine)
+
+
+Repository = Annotated[ProductRepository, Depends(get_repository)]
+router = APIRouter(
+    prefix="/api/products",
+    tags=["products"],
+    responses={503: {"description": "PostgreSQL is unavailable"}},
+)
+
+
+@router.post("", status_code=201, responses={409: {"description": "Duplicate product ID or parent ASIN"}})
+def create_product(data: ProductCreate, repo: Repository, response: Response) -> ProductRead:
+    product = repo.create(data)
+    response.headers["Location"] = f"/api/products/{product.product_id}"
+    return product
+
+
+@router.get("")
+def list_products(filters: Annotated[ProductFilters, Query()], repo: Repository) -> ProductPage:
+    return repo.list(filters)
+
+
+@router.get("/{product_id}", responses={404: {"description": "Product not found"}})
+def get_product(product_id: ProductID, repo: Repository) -> ProductRead:
+    product = repo.get(product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    return product
+
+
+@router.patch("/{product_id}", responses={404: {"description": "Product not found"}})
+def update_product(
+    product_id: ProductID, changes: Annotated[ProductPatch, AfterValidator(require_update)], repo: Repository
+) -> ProductRead:
+    product = repo.update(product_id, changes)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    return product
+
+
+@router.delete(
+    "/{product_id}",
+    status_code=204,
+    responses={404: {"description": "Product not found"}, 409: {"description": "Product has change history"}},
+)
+def delete_product(product_id: ProductID, repo: Repository) -> Response:
+    if not repo.delete(product_id):
+        raise HTTPException(status_code=404, detail="Product not found.")
+    return Response(status_code=204)
+
+
+app.include_router(router)

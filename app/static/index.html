@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BOAZ 상품 카탈로그</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/products.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <span class="brand">BOAZ</span>
+      <a href="/docs">API 문서</a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="heading">
+      <h1>상품 카탈로그</h1>
+      <button type="button" class="primary" id="new-product">상품 등록</button>
+    </div>
+    <p class="notice" id="notice" role="status" hidden></p>
+
+    <section class="panel" aria-label="상품 목록">
+      <form class="filters" id="filters">
+        <label>카테고리 <input name="category" placeholder="예: Tents"></label>
+        <label>최소 가격 (USD 센트) <input name="min_price" type="number" min="1" max="2147483647" step="1"></label>
+        <label>최대 가격 (USD 센트) <input name="max_price" type="number" min="1" max="2147483647" step="1"></label>
+        <label>재고
+          <select name="in_stock">
+            <option value="">전체</option>
+            <option value="true">재고 있음</option>
+            <option value="false">품절</option>
+          </select>
+        </label>
+        <div class="filter-actions">
+          <button type="submit" class="primary">필터 적용</button>
+          <button type="reset">초기화</button>
+        </div>
+      </form>
+
+      <div class="table-wrap" tabindex="0" aria-label="상품 표">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">상품</th>
+              <th scope="col">카테고리</th>
+              <th scope="col" class="numeric">가격 (USD)</th>
+              <th scope="col" class="numeric">재고</th>
+              <th scope="col">임베딩</th>
+              <th scope="col"><span class="sr-only">작업</span></th>
+            </tr>
+          </thead>
+          <tbody id="products"></tbody>
+        </table>
+      </div>
+      <p id="list-message" class="list-message" role="status"></p>
+      <div class="pagination">
+        <p id="page-status" aria-live="polite"></p>
+        <div class="actions">
+          <button type="button" id="previous" disabled>이전</button>
+          <button type="button" id="next" disabled>다음</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <div class="dialog-heading">
+      <h2 id="create-title">상품 등록</h2>
+      <button type="button" data-close>닫기</button>
+    </div>
+    <form id="create-form" class="stack">
+      <div class="pair">
+        <label>상품 ID <input name="product_id" type="number" min="1" max="2147483647" step="1" required autofocus></label>
+        <label>Parent ASIN <input name="parent_asin" required></label>
+      </div>
+      <label>상품명 <input name="name" required></label>
+      <label>설명 <textarea name="description" rows="3" required></textarea></label>
+      <label>카테고리 경로 <textarea name="category_path" rows="3" placeholder="한 줄에 한 분류를 입력하세요" required></textarea></label>
+      <div class="pair">
+        <label>가격 (USD 센트) <input name="price" type="number" min="1" max="2147483647" step="1" required></label>
+        <label>재고 <input name="stock" type="number" min="0" max="2147483647" step="1" required></label>
+      </div>
+      <details>
+        <summary>임베딩 입력 (선택)</summary>
+        <label>384차원 JSON 배열 <textarea name="embedding" rows="3"></textarea></label>
+      </details>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="form-actions"><button type="submit" class="primary">등록</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <div class="dialog-heading">
+      <h2 id="detail-title">상품 상세</h2>
+      <button type="button" data-close autofocus>닫기</button>
+    </div>
+    <p class="form-error" id="detail-message" role="status" hidden></p>
+    <section id="detail-content" class="stack" hidden>
+      <div>
+        <p class="detail-meta" id="detail-meta"></p>
+        <p id="detail-description" class="description"></p>
+      </div>
+      <dl class="metadata">
+        <div><dt>카테고리 경로</dt><dd id="detail-category"></dd></div>
+        <div><dt>임베딩</dt><dd id="detail-embedding"></dd></div>
+        <div><dt>변경 시각</dt><dd id="detail-updated"></dd></div>
+      </dl>
+      <form id="update-form" class="stack">
+        <div class="pair">
+          <label>가격 (USD 센트) <input name="price" type="number" min="1" max="2147483647" step="1" required></label>
+          <label>재고 <input name="stock" type="number" min="0" max="2147483647" step="1" required></label>
+        </div>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="form-actions split">
+          <button type="button" id="show-delete" class="danger">상품 삭제</button>
+          <button type="submit" class="primary">수정 저장</button>
+        </div>
+      </form>
+      <section class="delete-confirm" id="delete-confirm" aria-label="삭제 확인" hidden>
+        <p>이 상품을 삭제할까요?</p>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="form-actions">
+          <button type="button" id="cancel-delete">취소</button>
+          <button type="button" id="delete-product" class="danger">삭제 확인</button>
+        </div>
+      </section>
+    </section>
+  </dialog>
+</body>
+</html>
