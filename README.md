@@ -106,3 +106,62 @@ $env:HF_HUB_CACHE = Join-Path (Get-Location) '.venv-data\huggingface\hub'
 원본 SHA-256은 `fbcc7e0b913413c2453097c849e55ef559cef23d2659b9b60e68521433f530fb`다. 기존 임베딩 결과가 이미 있으면 새 출력 폴더를 `--output-dir`로 지정한다.
 
 첫 임베딩 실행에서 `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` 가중치를 다운로드한다. 상품명과 설명을 줄바꿈으로 연결해 인코딩하며 모델 입력 최대 길이는 토큰 128개다. 두 데이터셋 모두 384차원, NaN·무한대 없음, ID 중복 없음, 원본 Parquet과 ID 순서 및 체크섬 일치를 확인했다. [모델과 고정 리비전](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42)
+
+
+
+## 가격·재고 변경 시나리오 생성 및 복구
+
+pgvector와 Qdrant의 데이터 변경 반영 성능을 비교하기 위해 동일한 상품을 대상으로 재현 가능한 가격·재고 변경 시나리오를 생성한다.
+
+### 변경 시나리오
+
+| 시나리오 | 변경 조건 |
+|---|---|
+| price_decrease | 가격 인하로 필터 조건 충족 |
+| price_increase | 가격 인상으로 필터 조건 불충족 |
+| out_of_stock | 재고를 0으로 변경 |
+| restock | 재고를 0에서 10으로 변경 |
+
+- 가격 필터 기준: 5,000 USD 센트
+- 재고 필터 기준: stock > 0
+- Random Seed: 42
+- 시나리오별 최대 10개 상품 선정
+- 전체 최대 40개 상품 변경
+- 임베딩이 존재하는 상품만 대상으로 선정
+
+### 실행 방법
+
+**변경 계획 생성 (Dry run)**
+
+`uv run --locked python -m scripts.generate_changes`
+
+**실제 PostgreSQL 데이터 변경**
+
+`uv run --locked python -m scripts.generate_changes --apply`
+
+변경 전후 가격과 재고는 `data/changes/` 경로에 CSV 파일로 저장된다.
+
+상품 변경 시 PostgreSQL 트리거를 통해 `product_changes` 테이블에 변경 이벤트가 자동으로 생성된다.
+
+**기존 데이터 복구**
+
+`uv run --locked python -m scripts.restore_changes <csv_path> --apply`
+
+실제 변경을 적용했을 때 생성된 CSV 파일을 사용한다. 복구 과정에서도 변경 이벤트가 생성되며 기존 변경 이력은 유지된다.
+
+### 검증 결과
+
+- 상품 변경: 40/40 성공
+- 변경 이벤트: 40건 생성
+- CSV와 PostgreSQL 변경 데이터 일치: 40/40
+- 기존 가격·재고 복구: 40/40
+- 변경 및 복구 이벤트 누적: 80건
+- SHA-256 비교를 통한 시나리오 재현성 확인
+- 시나리오 생성 단위 테스트 5개 통과
+- 전체 프로젝트 테스트 44개 통과
+
+### 테스트 실행
+
+`uv run --locked python -m pytest -q`
+
+실제 DB 변경 및 복구 전에는 로컬 실험용 데이터베이스인지 확인한다. 반복 벤치마크 시 기존 변경 이벤트의 처리 상태와 데이터 초기 조건을 별도로 관리해야 한다.
