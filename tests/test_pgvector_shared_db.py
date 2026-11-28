@@ -54,6 +54,20 @@ def test_shared_loader_changes_and_b_search(monkeypatch, tmp_path):
             assert reader.execute("SHOW hnsw.ef_search").fetchone()[0] == "40"
             assert reader.execute("SHOW hnsw.iterative_scan").fetchone()[0] == "off"
 
+            # Web search uses the SQLAlchemy pool and must restore connection settings.
+            from app.search import SearchService
+            from app.schemas import VectorSearchRequest
+            service = SearchService(engine)
+            for mode in ("exact", "ann"):
+                result = service.search(VectorSearchRequest(
+                    vector=vectors[0].tolist(), engine="pgvector", mode=mode,
+                    max_price=5000, in_stock=True,
+                ))
+                assert [hit.product_id for hit in result.items] == [2, 9]
+                assert result.items[0].has_embedding is True
+            with engine.connect() as connection:
+                assert connection.connection.driver_connection.autocommit is False
+
             scenarios = generate_changes.generate_scenarios(rows)
             monkeypatch.setattr(generate_changes, "get_engine", lambda: engine)
             monkeypatch.setenv("DATABASE_URL", uri.replace("postgresql://", "postgresql+psycopg://", 1))

@@ -1,4 +1,5 @@
 from io import StringIO
+import re
 from unittest.mock import MagicMock
 
 import pytest
@@ -19,10 +20,13 @@ def test_filters_compile_to_bound_postgres_sql():
     assert "products.price >= %(price_1)s AND products.price <= %(price_2)s" in query.string
     assert "products.stock = %(stock_1)s" in query.string
     assert "ORDER BY products.product_id" in query.string
-    assert query.params == {"category_1": "Tents", "price_1": 500, "price_2": 5000, "stock_1": 0,
-                            "param_1": 3, "param_2": 4}
+    assert {key: query.params[key] for key in ("category_1", "price_1", "price_2", "stock_1")} == {
+        "category_1": "Tents", "price_1": 500, "price_2": 5000, "stock_1": 0,
+    }
+    pagination = re.search(r"LIMIT %\((\w+)\)s\s+OFFSET %\((\w+)\)s", query.string)
+    assert pagination and [query.params[key] for key in pagination.groups()] == [3, 4]
     assert "products.stock >" in str(select_products(ProductFilters(in_stock=True)))
-    assert "WHERE" not in str(select_products(ProductFilters()))
+    assert select_products(ProductFilters()).whereclause is None
 
 
 def test_postgres_conflicts_are_mapped_from_sqlstate():

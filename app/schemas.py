@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from pydantic import (
@@ -112,6 +112,8 @@ class ProductRead(BaseModel):
     category_path: list[str]
     has_embedding: bool
     updated_at: datetime
+    embedding_status: Literal["pending", "running", "ready", "failed"] = "pending"
+    qdrant_status: Literal["waiting_embedding", "pending", "running", "ready", "failed"] = "waiting_embedding"
 
     @field_serializer("updated_at", when_used="json")
     def serialize_updated_at(self, value: datetime) -> str:
@@ -123,3 +125,46 @@ class ProductPage(BaseModel):
     limit: int
     offset: int
     has_more: bool
+
+
+class VectorSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: Annotated[ProductText, Field(max_length=1000)] | None = None
+    vector: Embedding | None = None
+    engine: Literal["qdrant", "pgvector"] = "qdrant"
+    mode: Literal["exact", "ann"] = "exact"
+    k: Annotated[int, Field(strict=True, ge=1, le=100)] = 10
+    ef_search: Annotated[int, Field(strict=True, ge=1, le=1000)] = 100
+    category: ProductText | None = None
+    min_price: Price | None = None
+    max_price: Price | None = None
+    in_stock: Annotated[bool, Field(strict=True)] | None = None
+
+    @model_validator(mode="after")
+    def check_search(self) -> Self:
+        if (self.query is None) == (self.vector is None):
+            raise ValueError("Provide exactly one of query or vector.")
+        if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
+            raise ValueError("min_price must be less than or equal to max_price.")
+        return self
+
+
+class VectorSearchHit(ProductRead):
+    score: float
+    distance: float
+
+
+class SearchTimings(BaseModel):
+    encode_ms: float
+    search_ms: float
+    total_ms: float
+
+
+class VectorSearchResponse(BaseModel):
+    engine: Literal["qdrant", "pgvector"]
+    mode: Literal["exact", "ann"]
+    k: int
+    items: list[VectorSearchHit]
+    unavailable_count: int = 0
+    timings: SearchTimings

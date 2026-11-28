@@ -15,6 +15,16 @@ uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 웹 UI는 `http://127.0.0.1:8000/`, Swagger UI는 `http://127.0.0.1:8000/docs`에서 연다. 빈 DB에서도 임베딩 없이 상품을 바로 등록할 수 있다. 접속 URL 예제의 계정·암호·포트는 실제 DB 설정으로 바꾼다. 암호에 URL 예약 문자가 있으면 퍼센트 인코딩한다.
 
+웹 상단 검색창에서는 Qdrant 또는 pgvector로 벡터 검색을 할 수 있다. 텍스트 검색은 `uv sync --locked --extra search`로 의존성을 설치하고 API도 `uv run --locked --extra search uvicorn app.main:app --host 127.0.0.1 --port 8000`으로 실행한다. 모델 캐시와 API 요청 예제는 [웹 벡터 검색 가이드](docs/backend.md#웹-벡터-검색)를 따른다. 상품 등록 시 임베딩 작업이 자동으로 생성되며, 아래 두 워커가 임베딩 생성과 Qdrant 반영을 처리한다. [전체 흐름과 복구 방법](docs/qdrant_sync_plan.md)을 참고한다.
+
+```powershell
+# 같은 DATABASE_URL과 HF_HUB_CACHE를 설정한 별도 터미널에서 각각 실행
+uv run --locked --extra search python -m scripts.embedding_worker
+uv run --locked --extra search python -m scripts.sync_qdrant
+```
+
+두 워커는 PostgreSQL 작업 테이블을 사용한다. 상품 등록은 바로 완료되고 웹의 검색 준비 상태가 `임베딩 대기 → pgvector 준비 완료 → Qdrant 준비 완료`로 바뀐다. 가격·재고 변경은 임베딩을 재생성하지 않고 payload를 갱신한다. 기존 DB도 `alembic upgrade head`가 필요하며, 마이그레이션은 기존 상품에 대해 누락된 임베딩 생성 또는 Qdrant 적재 작업을 생성한다.
+
 Docker를 사용할 수 있는 환경에서는 기존 DB 대신 `compose.yaml`로 개발용 PostgreSQL을 시작할 수 있다. 같은 PowerShell에서 위의 `DATABASE_URL`을 이 DB에 맞춘 뒤 마이그레이션과 API를 실행한다.
 
 ```powershell
