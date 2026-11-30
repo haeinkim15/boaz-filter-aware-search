@@ -84,6 +84,15 @@ def get_repository(request: Request) -> ProductRepository:
 
 
 Repository = Annotated[ProductRepository, Depends(get_repository)]
+
+@app.get("/api/categories", tags=["categories"])
+def list_categories(repo: Repository) -> list[list[str]]:
+    return repo.list_category_paths()
+
+@app.get("/api/categories/filters", tags=["categories"])
+def list_filter_categories(repo: Repository) -> list[str]:
+    return repo.list_categories()
+
 router = APIRouter(
     prefix="/api/products",
     tags=["products"],
