@@ -33,6 +33,20 @@ class EngineComparison(BaseModel):
     error: str | None = None
 
 
+class SearchBenchmarkMetric(BaseModel):
+    engine: Literal["qdrant", "pgvector"]
+    search_p95_ms: float | None = None
+    recall_at_10: float | None = None
+    samples: int
+
+
+class SearchBenchmark(BaseModel):
+    repeats: int
+    reference_count: int | None = None
+    error: str | None = None
+    metrics: list[SearchBenchmarkMetric]
+
+
 class ComparisonResponse(BaseModel):
     mode: Literal["exact", "ann"]
     k: int
@@ -40,3 +54,4 @@ class ComparisonResponse(BaseModel):
     total_ms: float
     execution_order: list[Literal["qdrant", "pgvector"]]
     results: list[EngineComparison]
+    benchmark: SearchBenchmark

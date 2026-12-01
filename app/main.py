@@ -16,7 +16,6 @@ from app.schemas import VectorSearchRequest, VectorSearchResponse
 from app.search import SearchService, SearchUnavailable
 from app.dashboard_schemas import ComparisonRequest, ComparisonResponse
 from app.dashboard_search import compare_search
-from app.dashboard_benchmarks import router as benchmark_router
 
 STATIC_DIR = Path(__file__).with_name("static")
 
@@ -37,7 +36,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="BOAZ Product Catalog", version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-app.include_router(benchmark_router)
 
 
 @app.get("/", include_in_schema=False)

@@ -39,9 +39,9 @@
     </section>
 
     <section id="benchmark" class="benchmark-section" aria-labelledby="benchmark-title">
-      <div class="section-heading"><h2 id="benchmark-title">벤치마크</h2><div class="benchmark-controls"><label class="sr-only" for="benchmark-run">저장 결과</label><select id="benchmark-run" disabled><option>저장 결과 없음</option></select><label class="sr-only" for="benchmark-mode">벤치마크 검색 모드</label><select id="benchmark-mode"><option value="ann">ANN</option><option value="exact">정확 검색</option></select></div></div>
-      <p id="benchmark-message" class="message" role="status">저장된 반복 실험 결과를 불러오는 중입니다.</p>
-      <div class="chart-grid"><article class="surface chart-panel"><h3>선택도별 p95 <span class="unit">ms</span></h3><div id="latency-chart" class="chart"><p class="empty">측정 결과 없음</p></div></article><article class="surface chart-panel"><h3>선택도별 Recall@10</h3><div id="recall-chart" class="chart"><p class="empty">측정 결과 없음</p></div></article></div>
+      <div class="section-heading"><h2 id="benchmark-title">현재 검색 벤치마크</h2><span class="unit">5회 반복</span></div>
+      <p id="benchmark-message" class="message" role="status">비교를 실행하면 현재 검색 조건으로 새로 측정합니다.</p>
+      <div class="chart-grid"><article class="surface chart-panel"><h3>검색 시간 p95 <span class="unit">ms</span></h3><div id="latency-chart" class="chart"><p class="empty">측정 결과 없음</p></div></article><article class="surface chart-panel"><h3>Recall@10</h3><div id="recall-chart" class="chart"><p class="empty">측정 결과 없음</p></div></article></div>
       <details id="benchmark-data" class="surface data-details" hidden><summary>측정값과 실험 정보</summary><div id="benchmark-table" class="table-wrap" tabindex="0" aria-label="벤치마크 측정값"></div></details>
     </section>
 
