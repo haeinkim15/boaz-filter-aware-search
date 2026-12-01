@@ -14,6 +14,8 @@ from app.products import ProductConflict, ProductRepository
 from app.schemas import ProductCreate, ProductFilters, ProductID, ProductPage, ProductPatch, ProductRead, require_update
 from app.schemas import VectorSearchRequest, VectorSearchResponse
 from app.search import SearchService, SearchUnavailable
+from app.dashboard_schemas import ComparisonRequest, ComparisonResponse
+from app.dashboard_search import compare_search
 
 STATIC_DIR = Path(__file__).with_name("static")
 
@@ -38,6 +40,11 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/", include_in_schema=False)
 def index():
+    return FileResponse(STATIC_DIR / "dashboard.html")
+
+
+@app.get("/catalog", include_in_schema=False)
+def catalog():
     return FileResponse(STATIC_DIR / "index.html")
 
 
@@ -74,6 +81,12 @@ def search_products(
     data: VectorSearchRequest, service: Annotated[SearchService, Depends(get_search_service)],
 ) -> VectorSearchResponse:
     return service.search(data)
+
+
+@app.post("/api/search/compare", tags=["search"], response_model=ComparisonResponse,
+          responses={503: {"description": "Database configuration or encoder unavailable"}})
+def comparison(data: ComparisonRequest, service: Annotated[SearchService, Depends(get_search_service)]):
+    return compare_search(service, data)
 
 
 def get_repository(request: Request) -> ProductRepository:
