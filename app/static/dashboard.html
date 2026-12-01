@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BOAZ 검색 성능 비교</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/dashboard.js" type="module"></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="page-header"><h1>검색 성능 비교</h1><a class="brand" href="/" aria-label="BOAZ 홈">BOAZ</a></header>
+    <nav class="navigation" aria-label="주요 메뉴">
+      <a class="selected" href="#comparison">검색 비교</a><a href="#benchmark">벤치마크</a>
+      <a href="/catalog">상품 관리</a><a class="api-link" href="/docs">API 문서 ↗</a>
+    </nav>
+
+    <section id="comparison" aria-label="검색 비교">
+      <form id="compare-form" class="surface query-panel">
+        <div class="search-row"><label for="query">검색어</label><input id="query" name="query" type="search" placeholder="예: 가벼운 캠핑 의자" maxlength="1000" required><button id="compare-button" type="submit" class="primary">비교 실행</button></div>
+        <div class="filter-row">
+          <label for="max-price">최대 가격 <span class="muted">USD</span></label><input id="max-price" name="max_price" type="number" min="0.01" max="21474836.47" step="0.01" placeholder="전체">
+          <label for="stock">재고</label><select id="stock" name="in_stock"><option value="">전체</option><option value="true">재고 있음</option><option value="false">품절</option></select>
+          <label for="category">카테고리</label><input id="category" name="category" placeholder="전체">
+          <label for="mode">검색 모드</label><select id="mode" name="mode"><option value="ann">ANN · 근사</option><option value="exact">정확 검색</option></select>
+        </div>
+      </form>
+      <p id="compare-message" class="message" role="status" aria-live="polite">검색어를 입력하면 같은 조건으로 두 엔진을 조회합니다.</p>
+      <div class="engine-grid">
+        <article class="surface engine-card" aria-labelledby="pg-title">
+          <h2 id="pg-title">pgvector</h2><div class="metrics"><div><p class="metric-label">검색 시간</p><p class="metric-number"><span id="pg-time">—</span><span class="unit">ms</span></p></div><div class="count"><p class="metric-label">반환 건수</p><p><strong id="pg-count">—</strong><span class="unit">개</span></p></div></div>
+          <p id="pg-error" class="error" role="status" hidden></p><details id="pg-detail" class="timing-detail" hidden><summary>측정 상세</summary><p id="pg-detail-text"></p></details>
+        </article>
+        <article class="surface engine-card" aria-labelledby="qd-title">
+          <h2 id="qd-title">Qdrant</h2><div class="metrics"><div><p class="metric-label">검색 시간</p><p class="metric-number"><span id="qd-time">—</span><span class="unit">ms</span></p></div><div class="count"><p class="metric-label">반환 건수</p><p><strong id="qd-count">—</strong><span class="unit">개</span></p></div></div>
+          <p id="qd-error" class="error" role="status" hidden></p><details id="qd-detail" class="timing-detail" hidden><summary>측정 상세</summary><p id="qd-detail-text"></p></details>
+        </article>
+      </div>
+    </section>
+
+    <section id="benchmark" class="benchmark-section" aria-labelledby="benchmark-title">
+      <div class="section-heading"><h2 id="benchmark-title">벤치마크</h2><div class="benchmark-controls"><label class="sr-only" for="benchmark-run">저장 결과</label><select id="benchmark-run" disabled><option>저장 결과 없음</option></select><label class="sr-only" for="benchmark-mode">벤치마크 검색 모드</label><select id="benchmark-mode"><option value="ann">ANN</option><option value="exact">정확 검색</option></select></div></div>
+      <p id="benchmark-message" class="message" role="status">저장된 반복 실험 결과를 불러오는 중입니다.</p>
+      <div class="chart-grid"><article class="surface chart-panel"><h3>선택도별 p95 <span class="unit">ms</span></h3><div id="latency-chart" class="chart"><p class="empty">측정 결과 없음</p></div></article><article class="surface chart-panel"><h3>선택도별 Recall@10</h3><div id="recall-chart" class="chart"><p class="empty">측정 결과 없음</p></div></article></div>
+      <details id="benchmark-data" class="surface data-details" hidden><summary>측정값과 실험 정보</summary><div id="benchmark-table" class="table-wrap" tabindex="0" aria-label="벤치마크 측정값"></div></details>
+    </section>
+
+    <section class="surface results-panel" aria-labelledby="results-title"><div class="section-heading"><h2 id="results-title">검색 결과</h2><span id="result-count" class="muted"></span></div><div class="table-wrap" tabindex="0" aria-label="두 엔진 검색 결과 비교"><table><thead><tr><th scope="col">상품</th><th scope="col" class="numeric">pgvector 순위</th><th scope="col" class="numeric">유사도</th><th scope="col" class="numeric">Qdrant 순위</th><th scope="col" class="numeric">유사도</th></tr></thead><tbody id="comparison-results"></tbody></table></div><p id="result-message" class="empty">비교를 실행하면 검색 결과가 표시됩니다.</p></section>
+  </main>
+</body>
+</html>

@@ -4,8 +4,11 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app, get_search_service
-from app.schemas import ComparisonRequest, SearchTimings, VectorSearchResponse
+from app.dashboard_main import app
+from app.main import get_search_service
+from app.dashboard_schemas import ComparisonRequest
+from app.dashboard_search import compare_search
+from app.schemas import SearchTimings, VectorSearchResponse
 from app.search import SearchService, SearchUnavailable
 
 
@@ -18,7 +21,7 @@ def test_comparison_encodes_once_and_reuses_vector_and_filters():
     service = SearchService(None)
     service.encode = Mock(return_value=np.eye(1, 384, dtype=np.float32)[0])
     service.search = Mock(side_effect=lambda request: response(request.engine))
-    result = service.compare(ComparisonRequest(query="의자", mode="ann", max_price=5000, in_stock=True))
+    result = compare_search(service, ComparisonRequest(query="의자", mode="ann", max_price=5000, in_stock=True))
     service.encode.assert_called_once_with("의자")
     requests = [call.args[0] for call in service.search.call_args_list]
     assert {r.engine for r in requests} == {"pgvector", "qdrant"}
@@ -35,7 +38,7 @@ def test_partial_failure_preserves_successful_engine():
             raise SearchUnavailable("Qdrant unavailable")
         return response(request.engine)
     service.search = Mock(side_effect=search)
-    result = service.compare(ComparisonRequest(vector=[1.0] + [0.0]*383))
+    result = compare_search(service, ComparisonRequest(vector=[1.0] + [0.0]*383))
     assert result.results[0].result is not None
     assert result.results[1].error == "Qdrant unavailable"
 

@@ -127,11 +127,12 @@ class ProductPage(BaseModel):
     has_more: bool
 
 
-class SearchInput(BaseModel):
+class VectorSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: Annotated[ProductText, Field(max_length=1000)] | None = None
     vector: Embedding | None = None
+    engine: Literal["qdrant", "pgvector"] = "qdrant"
     mode: Literal["exact", "ann"] = "exact"
     k: Annotated[int, Field(strict=True, ge=1, le=100)] = 10
     ef_search: Annotated[int, Field(strict=True, ge=1, le=1000)] = 100
@@ -147,14 +148,6 @@ class SearchInput(BaseModel):
         if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("min_price must be less than or equal to max_price.")
         return self
-
-
-class VectorSearchRequest(SearchInput):
-    engine: Literal["qdrant", "pgvector"] = "qdrant"
-
-
-class ComparisonRequest(SearchInput):
-    pass
 
 
 class VectorSearchHit(ProductRead):
@@ -175,18 +168,3 @@ class VectorSearchResponse(BaseModel):
     items: list[VectorSearchHit]
     unavailable_count: int = 0
     timings: SearchTimings
-
-
-class EngineComparison(BaseModel):
-    engine: Literal["qdrant", "pgvector"]
-    result: VectorSearchResponse | None = None
-    error: str | None = None
-
-
-class ComparisonResponse(BaseModel):
-    mode: Literal["exact", "ann"]
-    k: int
-    encode_ms: float
-    total_ms: float
-    execution_order: list[Literal["qdrant", "pgvector"]]
-    results: list[EngineComparison]
