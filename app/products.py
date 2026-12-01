@@ -73,15 +73,59 @@ class ProductRepository:
     def __init__(self, engine: Engine):
         self.engine = engine
 
+    def list_category_paths(self) -> list[list[str]]:
+        statement = (
+            select(products.c.category_path)
+            .where(products.c.product_id < 900000000)
+            .distinct()
+            .order_by(products.c.category_path)
+        )
+
+        with self.engine.connect() as connection:
+            return [
+                list(path)
+                for path in connection.execute(statement).scalars()
+            ]    
+        
+    def list_categories(self) -> list[str]:
+        statement = (
+            select(products.c.category)
+            .distinct()
+            .order_by(products.c.category)
+        )
+
+        with self.engine.connect() as connection:
+            return list(connection.execute(statement).scalars())
+            
     def create(self, data: ProductCreate) -> ProductRead:
-        statement = insert(products).values(data.insert_values()).returning(*product_columns)
+        statement = insert(products).values(
+            data.insert_values()
+        )
+
         try:
             with self.engine.begin() as connection:
-                return ProductRead.model_validate(connection.execute(statement).mappings().one())
+
+                # 1. 신규 상품 저장
+                connection.execute(statement)
+
+                # 2. 저장한 상품의 상태를 별도로 조회
+                query = select(*product_columns).where(
+                    products.c.product_id == data.product_id
+                )
+
+                row = connection.execute(
+                    query
+                ).mappings().one()
+
+                # 3. API 응답 데이터 검증
+                return ProductRead.model_validate(row)
+
         except IntegrityError as error:
             if getattr(error.orig, "sqlstate", None) == "23505":
-                raise ProductConflict("A product with this ID or parent ASIN already exists.") from error
-            raise
+                raise ProductConflict(
+                    "A product with this ID or parent ASIN already exists."
+                ) from error
+            raise    
 
     def list(self, filters: ProductFilters) -> ProductPage:
         with self.engine.connect() as connection:

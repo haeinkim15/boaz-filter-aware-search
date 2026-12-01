@@ -5,6 +5,10 @@ const previousButton = byId("previous");
 const nextButton = byId("next");
 const createDialog = byId("create-dialog");
 const createForm = byId("create-form");
+const categorySelect = byId("category-path-select");
+const categoryPreview = byId("category-path-preview");
+const categorySearch = byId("category-search");
+let categoryPaths = [];
 const detailDialog = byId("detail-dialog");
 const detailContent = byId("detail-content");
 const updateForm = byId("update-form");
@@ -72,6 +76,53 @@ async function api(path, { method = "GET", body, signal } = {}) {
   }
   return response.status === 204 ? undefined : response.json();
 }
+
+
+// 기존 상품의 카테고리 경로 불러오기
+function renderCategoryPaths() {
+  const keyword = categorySearch.value.trim().toLowerCase();
+
+  const matched = categoryPaths.filter(path =>
+    path.join(" / ").toLowerCase().includes(keyword)
+  );
+
+  categorySelect.replaceChildren(
+    new Option(`카테고리를 선택하세요 (${matched.length}개)`, "")
+  );
+
+  for (const path of matched) {
+    categorySelect.append(
+      new Option(path.join(" / "), JSON.stringify(path))
+    );
+  }
+
+  categoryPreview.textContent = "";
+}
+
+async function loadCategoryPaths() {
+  categorySelect.disabled = true;
+  categorySearch.value = "";
+  categoryPaths = [];
+
+  try {
+    categoryPaths = await api("/api/categories");
+
+    if (categoryPaths.length === 0) {
+      throw new Error("등록 가능한 카테고리가 없습니다.");
+    }
+
+    renderCategoryPaths();
+    categorySelect.disabled = false;
+
+  } catch (error) {
+    categoryPreview.textContent =
+      `카테고리 조회 실패: ${error.message}`;
+    throw error;
+  }
+}
+
+categorySearch.addEventListener("input", renderCategoryPaths);
+
 
 function textElement(tag, value, className = "") {
   const element = document.createElement(tag);
@@ -238,11 +289,25 @@ for (const dialog of [createDialog, detailDialog]) {
   });
 }
 
-byId("new-product").addEventListener("click", () => {
+byId("new-product").addEventListener("click", async () => {
   createForm.reset();
   createForm.querySelector("details").open = false;
   setMessage(createForm.querySelector(".form-error"));
+
+  const submit = createForm.querySelector("[type=submit]");
+  submit.disabled = true;
+
   createDialog.showModal();
+
+  try {
+    await loadCategoryPaths();
+    submit.disabled = false;
+  } catch (error) {
+    setMessage(
+      createForm.querySelector(".form-error"),
+      error.message
+    );
+  }
 });
 
 createForm.addEventListener("submit", async (event) => {
@@ -258,7 +323,7 @@ createForm.addEventListener("submit", async (event) => {
     description: form.get("description"),
     price: Number(form.get("price")),
     stock: Number(form.get("stock")),
-    category_path: form.get("category_path").split(/\r?\n/).map((part) => part.trim()).filter(Boolean),
+    category_path: JSON.parse(form.get("category_path")),
   };
   const embedding = form.get("embedding").trim();
   if (embedding) {
@@ -402,7 +467,27 @@ deleteButton.addEventListener("click", async () => {
   }
 });
 
+async function loadFilterCategories() {
+  const select = byId("filter-category");
+
+  try {
+    const categories = await api("/api/categories/filters");
+
+    select.replaceChildren(new Option("전체", ""));
+
+    for (const category of categories) {
+      select.append(new Option(category, category));
+    }
+  } catch (error) {
+    setMessage(
+      byId("notice"),
+      `카테고리 조회 실패: ${error.message}`
+    );
+  }
+}
+
 updateSearchControls();
+loadFilterCategories();
 loadPage(0);
 const selectedProductId = new URLSearchParams(location.search).get("product_id");
 if (selectedProductId && /^[1-9]\d*$/.test(selectedProductId)) openDetail(Number(selectedProductId));
