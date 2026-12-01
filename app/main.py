@@ -13,6 +13,7 @@ from app.db import database_url, open_engine
 from app.products import ProductConflict, ProductRepository
 from app.schemas import ProductCreate, ProductFilters, ProductID, ProductPage, ProductPatch, ProductRead, require_update
 from app.schemas import VectorSearchRequest, VectorSearchResponse
+from app.schemas import ComparisonRequest, ComparisonResponse
 from app.search import SearchService, SearchUnavailable
 
 STATIC_DIR = Path(__file__).with_name("static")
@@ -74,6 +75,14 @@ def search_products(
     data: VectorSearchRequest, service: Annotated[SearchService, Depends(get_search_service)],
 ) -> VectorSearchResponse:
     return service.search(data)
+
+
+@app.post("/api/search/compare", tags=["search"], response_model=ComparisonResponse,
+          responses={503: {"description": "Database configuration or encoder unavailable"}})
+def compare_search(
+    data: ComparisonRequest, service: Annotated[SearchService, Depends(get_search_service)],
+) -> ComparisonResponse:
+    return service.compare(data)
 
 
 def get_repository(request: Request) -> ProductRepository:

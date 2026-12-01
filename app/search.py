@@ -1,6 +1,7 @@
 """Web search using the same encoder, filters and search engines as the CLIs."""
 
 import os
+from random import SystemRandom
 from threading import Lock
 from time import perf_counter
 
@@ -11,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.products import ProductRepository
 from app.schemas import SearchTimings, VectorSearchHit, VectorSearchRequest, VectorSearchResponse
+from app.schemas import ComparisonRequest, ComparisonResponse, EngineComparison
 from scripts.query_encoder import TextEncoder
 from scripts.search_pgvector import PgvectorSearch, SearchFilters, validate_search
 from scripts.search_qdrant import DEFAULT_COLLECTION, QdrantSearch, open_qdrant
@@ -33,6 +35,26 @@ class SearchService:
     def close(self):
         if self._qdrant is not None:
             self._qdrant.close()
+
+    def compare(self, request: ComparisonRequest) -> ComparisonResponse:
+        start = perf_counter()
+        vector = self.encode(request.query) if request.query is not None else np.asarray(request.vector, dtype=np.float32)
+        encoded = perf_counter()
+        options = request.model_dump(exclude={"query", "vector"})
+        order = ["pgvector", "qdrant"]
+        # Sequential calls avoid competing for resources. Randomize which engine
+        # goes first; a single comparison is an observation, not a benchmark.
+        SystemRandom().shuffle(order)
+        results = {}
+        for engine in order:
+            try:
+                result = self.search(VectorSearchRequest(**options, vector=vector.tolist(), engine=engine))
+                results[engine] = EngineComparison(engine=engine, result=result)
+            except SearchUnavailable as error:
+                results[engine] = EngineComparison(engine=engine, error=str(error))
+        return ComparisonResponse(mode=request.mode, k=request.k, encode_ms=(encoded-start)*1000,
+                                  total_ms=(perf_counter()-start)*1000, execution_order=order,
+                                  results=[results[e] for e in ("pgvector", "qdrant")])
 
     def encode(self, text):
         # Load once, and serialize access to the shared model and its query cache.
