@@ -105,7 +105,7 @@ form.addEventListener("submit", async (event) => {
   form.setAttribute("aria-busy", "true");
   try {
     const payload = await request("/api/search/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: current.signal });
-    if (!current.signal.aborted) showComparison(payload, Object.fromEntries(data));
+    if (!current.signal.aborted) showComparison(payload, body);
   } catch (error) {
     if (!current.signal.aborted) { el("compare-message").textContent = error.message; el("result-message").textContent = "검색 결과를 불러오지 못했습니다."; clearBenchmark("측정을 완료하지 못했습니다. 다시 실행하세요."); }
   } finally {

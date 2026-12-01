@@ -11,14 +11,16 @@
   <main class="workspace">
     <header class="page-header"><h1>검색 성능 비교</h1><a class="brand" href="/" aria-label="BOAZ 홈">BOAZ</a></header>
     <nav class="navigation" aria-label="주요 메뉴">
-      <a class="selected" href="#comparison">검색 비교</a><a class="api-link" href="/docs">API 문서 ↗</a>
+      <a class="selected" href="#comparison">검색 비교</a>
+      <a class="page-link" href="/catalog">상품 관리</a>
+      <a class="api-link" href="/docs">API 문서 ↗</a>
     </nav>
 
     <section id="comparison" aria-label="검색 비교">
       <form id="compare-form" class="surface query-panel">
         <div class="search-row"><label for="query">검색어</label><input id="query" name="query" type="search" placeholder="예: 가벼운 캠핑 의자" maxlength="1000" required><button id="compare-button" type="submit" class="primary">비교 실행</button></div>
         <div class="filter-row">
-          <label for="max-price">최대 가격 <span class="muted">USD</span></label><input id="max-price" name="max_price" type="number" min="0.01" max="21474836.47" step="0.01" placeholder="전체">
+          <label for="max-price">최대 가격 <span class="muted">(달러)</span></label><input id="max-price" name="max_price" type="number" min="0.01" max="21474836.47" step="0.01" placeholder="예: 50.00">
           <label for="stock">재고</label><select id="stock" name="in_stock"><option value="">전체</option><option value="true">재고 있음</option><option value="false">품절</option></select>
           <label for="category">카테고리</label><input id="category" name="category" placeholder="전체">
           <label for="mode">검색 모드</label><select id="mode" name="mode"><option value="ann">ANN · 근사</option><option value="exact">정확 검색</option></select>

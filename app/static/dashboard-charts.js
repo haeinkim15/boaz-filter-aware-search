@@ -1,5 +1,7 @@
 const el = (id) => document.getElementById(id);
 const ns = "http://www.w3.org/2000/svg";
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const cents = new Intl.NumberFormat("en-US");
 
 function node(tag, attrs = {}, text) {
   const element = document.createElementNS(ns, tag);
@@ -49,8 +51,11 @@ export function renderBenchmark(payload, conditions) {
   const data = payload.benchmark;
   chart("latency-chart", data.metrics, "search_p95_ms", false);
   chart("recall-chart", data.metrics, "recall_at_10", true);
-  const filter = [conditions.query || "벡터 검색", conditions.max_price ? `최대 $${conditions.max_price}` : "가격 전체",
-    conditions.in_stock === "true" ? "재고 있음" : conditions.in_stock === "false" ? "품절" : "재고 전체", conditions.category || "카테고리 전체"];
+  const maxPrice = conditions.max_price === undefined
+    ? "가격 전체"
+    : `최대 ${usd.format(conditions.max_price / 100)} (${cents.format(conditions.max_price)} USD 센트)`;
+  const filter = [conditions.query || "벡터 검색", maxPrice,
+    conditions.in_stock === true ? "재고 있음" : conditions.in_stock === false ? "품절" : "재고 전체", conditions.category || "카테고리 전체"];
   el("benchmark-message").textContent = `${filter.join(" · ")} · ${data.repeats}회 반복${data.reference_count === 0 ? " · 대상 상품이 없어 Recall은 계산하지 않습니다." : ""}${data.error ? ` · ${data.error}` : ""}`;
   const container = el("benchmark-table"); container.replaceChildren();
   const info = document.createElement("p");
