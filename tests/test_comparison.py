@@ -55,3 +55,19 @@ def test_comparison_route_and_validation(monkeypatch):
                 assert client.post("/api/search/compare", json=payload).status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+def test_encoder_failure_does_not_query_either_engine(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    service = SearchService(None)
+    service.encode = Mock(side_effect=SearchUnavailable("모델을 준비할 수 없습니다."))
+    service.search = Mock()
+    app.dependency_overrides[get_search_service] = lambda: service
+    try:
+        with TestClient(app) as client:
+            result = client.post("/api/search/compare", json={"query": "의자"})
+            assert result.status_code == 503
+            assert "모델" in result.json()["detail"]
+            service.search.assert_not_called()
+    finally:
+        app.dependency_overrides.clear()
