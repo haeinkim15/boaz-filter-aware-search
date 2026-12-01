@@ -404,3 +404,5 @@ deleteButton.addEventListener("click", async () => {
 
 updateSearchControls();
 loadPage(0);
+const selectedProductId = new URLSearchParams(location.search).get("product_id");
+if (selectedProductId && /^[1-9]\d*$/.test(selectedProductId)) openDetail(Number(selectedProductId));

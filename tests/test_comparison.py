@@ -4,8 +4,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dashboard_main import app
-from app.main import get_search_service
+from app.main import app, get_search_service
 from app.dashboard_schemas import ComparisonRequest
 from app.dashboard_search import compare_search
 from app.schemas import SearchTimings, VectorSearchResponse

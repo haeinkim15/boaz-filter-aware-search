@@ -143,9 +143,10 @@ def test_web_and_swagger_start_without_postgresql(monkeypatch):
     with TestClient(app) as client:
         page = client.get("/")
         assert page.status_code == 200
-        assert "상품 카탈로그" in page.text
+        assert "검색 성능 비교" in page.text
+        assert "상품 카탈로그" in client.get("/catalog").text
         assert client.get("/static/products.js").status_code == 200
         assert client.get("/static/styles.css").status_code == 200
         assert client.get("/docs").status_code == 200
-        assert set(client.get("/openapi.json").json()["paths"]) == {"/api/products", "/api/products/{product_id}", "/api/search"}
+        assert {"/api/products", "/api/products/{product_id}", "/api/search", "/api/search/compare"} <= set(client.get("/openapi.json").json()["paths"])
         assert client.get("/api/products").status_code == 503

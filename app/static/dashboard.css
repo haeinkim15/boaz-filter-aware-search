@@ -1,4 +1,4 @@
-:root { color-scheme: light; font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif; color: #242424; background: #f6f6f7; font-synthesis: none; --line: #dedee1; --muted: #737378; }
+:root { color-scheme: light; font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif; color: #242424; background: #f6f6f7; --line: #dedee1; --muted: #737378; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; -webkit-font-smoothing: antialiased; }
