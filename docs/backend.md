@@ -20,8 +20,11 @@ FastAPI와 Pydantic이 요청 검증과 OpenAPI 문서를 담당한다. Uvicorn�
 
 Swagger UI는 `http://127.0.0.1:8000/docs`에서 열 수 있다. PowerShell에서 등록과 조회를 재현하려면 비어 있는 ID와 ASIN을 사용한다.
 
+상품 등록·수정·삭제에는 `Authorization: Bearer <token>` 헤더가 필요하다. Swagger UI에서는 `Authorize`에 서버와 동일한 `BOAZ_WRITE_TOKEN`을 입력한다. 서버에 토큰이 설정되지 않으면 변경 요청은 `403`, 토큰이 누락되거나 잘못되면 `401`을 반환한다.
+
 ```powershell
 $base = 'http://127.0.0.1:8000/api/products'
+$headers = @{ Authorization = "Bearer $env:BOAZ_WRITE_TOKEN" }
 $product = @{
     product_id = 900000001
     parent_asin = 'BOAZ-DEMO-001'
@@ -31,13 +34,13 @@ $product = @{
     stock = 8
     category_path = @('Sports & Outdoors', 'Camping & Hiking', 'Tents')
 } | ConvertTo-Json -Depth 4
-Invoke-RestMethod $base -Method Post -ContentType 'application/json; charset=utf-8' -Body $product
+Invoke-RestMethod $base -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $product
 Invoke-RestMethod "${base}?category=Tents&max_price=5000&in_stock=true"
 Invoke-RestMethod "$base/900000001"
-Invoke-RestMethod "$base/900000001" -Method Patch -ContentType 'application/json' -Body '{"stock":0}'
+Invoke-RestMethod "$base/900000001" -Method Patch -Headers $headers -ContentType 'application/json' -Body '{"stock":0}'
 ```
 
-이 예제 상품을 수정한 뒤 `Invoke-RestMethod "$base/900000001" -Method Delete`를 실행하면 변경 이력으로 인해 `409`가 반환된다. `204` 삭제를 확인하려면 새 ID와 ASIN으로 상품을 등록하고 수정 전에 삭제한다.
+이 예제 상품을 수정한 뒤 `Invoke-RestMethod "$base/900000001" -Method Delete -Headers $headers`를 실행하면 변경 이력으로 인해 `409`가 반환된다. `204` 삭제를 확인하려면 새 ID와 ASIN으로 상품을 등록하고 수정 전에 삭제한다.
 
 ## 웹 벡터 검색
 

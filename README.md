@@ -9,11 +9,14 @@ Python 3.11 또는 3.12, `uv`, pgvector 0.8.7이 설치된 PostgreSQL 17을 사�
 ```powershell
 uv sync --locked
 $env:DATABASE_URL = 'postgresql+psycopg://boaz:your-password@127.0.0.1:5432/boaz'
+$env:BOAZ_WRITE_TOKEN = uv run --locked python -c "import secrets; print(secrets.token_urlsafe(32))"
 uv run --locked alembic upgrade head
 uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 웹 UI는 `http://127.0.0.1:8000/`, Swagger UI는 `http://127.0.0.1:8000/docs`에서 연다. 빈 DB에서도 임베딩 없이 상품을 바로 등록할 수 있다. 접속 URL 예제의 계정·암호·포트는 실제 DB 설정으로 바꾼다. 암호에 URL 예약 문자가 있으면 퍼센트 인코딩한다.
+
+상품을 처음 등록·수정·삭제할 때 서버에 설정한 `BOAZ_WRITE_TOKEN`을 카탈로그에 입력한다. 위 명령으로 생성한 토큰을 브라우저에 붙여넣으려면 같은 PowerShell에서 `Set-Clipboard -Value $env:BOAZ_WRITE_TOKEN`을 실행한다. 토큰 없이 서버를 실행하면 조회와 검색만 가능하다. 외부에서 접속할 수 있게 배포할 때는 HTTPS를 사용하고 서버 환경변수로 토큰을 관리한다.
 
 웹 상단 검색창에서는 Qdrant 또는 pgvector로 벡터 검색을 할 수 있다. 텍스트 검색은 `uv sync --locked --extra search`로 의존성을 설치하고 API도 `uv run --locked --extra search uvicorn app.main:app --host 127.0.0.1 --port 8000`으로 실행한다. 모델 캐시와 API 요청 예제는 [웹 벡터 검색 가이드](docs/backend.md#웹-벡터-검색)를 따른다. 상품 등록 시 임베딩 작업이 자동으로 생성되며, 아래 두 워커가 임베딩 생성과 Qdrant 반영을 처리한다. [전체 흐름과 복구 방법](docs/qdrant_sync_plan.md)을 참고한다.
 

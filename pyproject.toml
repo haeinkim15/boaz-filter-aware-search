@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-search = ["sentence-transformers>=6.3,<7"]
+search = ["sentence-transformers>=6.3,<7", "transformers>=5.25.0,<6"]
 
 [dependency-groups]
 dev = [

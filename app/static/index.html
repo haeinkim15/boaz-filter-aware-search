@@ -163,5 +163,15 @@
       </section>
     </section>
   </dialog>
+  <dialog id="write-token-dialog" aria-labelledby="write-token-title">
+    <div class="dialog-heading">
+      <h2 id="write-token-title">상품 변경 인증</h2>
+      <button type="submit" form="write-token-form" value="cancel" formnovalidate>취소</button>
+    </div>
+    <form method="dialog" id="write-token-form" class="stack" autocomplete="off">
+      <label>변경 토큰 <input id="write-token" type="password" required autofocus></label>
+      <div class="form-actions"><button type="submit" value="authorize" class="primary">확인</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

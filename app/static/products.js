@@ -14,6 +14,7 @@ const detailContent = byId("detail-content");
 const updateForm = byId("update-form");
 const deleteConfirm = byId("delete-confirm");
 const deleteButton = byId("delete-product");
+const writeTokenDialog = byId("write-token-dialog");
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const number = new Intl.NumberFormat("ko-KR");
 const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
@@ -28,6 +29,8 @@ let currentProduct;
 let detailPending = false;
 let refreshTimer;
 let detailStatusTimer;
+let writeToken;
+let writeTokenRequest;
 
 function embeddingLabel(product) {
   if (product.has_embedding) return "pgvector 준비 완료";
@@ -54,11 +57,14 @@ function setMessage(element, message = "") {
   element.hidden = !message;
 }
 
-async function api(path, { method = "GET", body, signal } = {}) {
+async function api(path, { method = "GET", body, signal, token } = {}) {
+  const headers = new Headers();
+  if (body !== undefined) headers.set("Content-Type", "application/json");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(path, {
     method,
     signal,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -75,6 +81,41 @@ async function api(path, { method = "GET", body, signal } = {}) {
     throw error;
   }
   return response.status === 204 ? undefined : response.json();
+}
+
+function requestWriteToken() {
+  if (!writeTokenRequest) {
+    writeTokenDialog.returnValue = "";
+    writeTokenDialog.showModal();
+    writeTokenRequest = new Promise(resolve => {
+      writeTokenDialog.addEventListener("close", () => {
+        const input = byId("write-token");
+        const token = writeTokenDialog.returnValue === "authorize" ? input.value.trim() : "";
+        input.value = "";
+        writeTokenRequest = undefined;
+        resolve(token);
+      }, { once: true });
+    });
+  }
+  return writeTokenRequest;
+}
+
+async function writeProduct(path, options) {
+  const previousToken = writeToken;
+  try {
+    return await api(path, { ...options, token: previousToken });
+  } catch (error) {
+    if (error.status !== 401) throw error;
+  }
+  const token = writeToken !== previousToken && writeToken ? writeToken : await requestWriteToken();
+  if (!token) throw new Error("상품 변경을 취소했습니다.");
+  writeToken = token;
+  try {
+    return await api(path, { ...options, token });
+  } catch (error) {
+    if (error.status === 401 && writeToken === token) writeToken = undefined;
+    throw error;
+  }
 }
 
 
@@ -338,7 +379,7 @@ createForm.addEventListener("submit", async (event) => {
   submit.disabled = true;
   close.disabled = true;
   try {
-    const product = await api("/api/products", { method: "POST", body: payload });
+    const product = await writeProduct("/api/products", { method: "POST", body: payload });
     createDialog.close();
     setMessage(byId("notice"), product.has_embedding
       ? "상품이 등록되었습니다. Qdrant 반영을 기다리고 있습니다."
@@ -429,7 +470,7 @@ updateForm.addEventListener("submit", async (event) => {
   setMessage(errorMessage);
   setDetailPending(true);
   try {
-    const product = await api(`/api/products/${currentProduct.product_id}`, { method: "PATCH", body: payload });
+    const product = await writeProduct(`/api/products/${currentProduct.product_id}`, { method: "PATCH", body: payload });
     displayDetail(product);
     deleteConfirm.hidden = true;
     setMessage(byId("detail-message"), "상품이 수정되었습니다.");
@@ -456,7 +497,7 @@ deleteButton.addEventListener("click", async () => {
   setMessage(errorMessage);
   setDetailPending(true);
   try {
-    await api(`/api/products/${currentProduct.product_id}`, { method: "DELETE" });
+    await writeProduct(`/api/products/${currentProduct.product_id}`, { method: "DELETE" });
     detailDialog.close();
     setMessage(byId("notice"), "상품이 삭제되었습니다.");
     loadPage(pageOffset);
