@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
+from hmac import compare_digest
+from os import environ
 from pathlib import Path
+from re import fullmatch
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator
 from sqlalchemy.exc import OperationalError
@@ -18,10 +22,15 @@ from app.dashboard_schemas import ComparisonRequest, ComparisonResponse
 from app.dashboard_search import compare_search
 
 STATIC_DIR = Path(__file__).with_name("static")
+write_bearer = HTTPBearer(auto_error=False, scheme_name="ProductWriteToken")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    token = environ.get("BOAZ_WRITE_TOKEN", "")
+    if token and not fullmatch(r"[A-Za-z0-9_-]{32,}", token):
+        raise ValueError("BOAZ_WRITE_TOKEN must be a URL-safe token of at least 32 characters.")
+    app.state.write_token = token.encode("ascii")
     url = database_url()
     engine = open_engine(url) if url else None
     app.state.engine = engine
@@ -98,6 +107,22 @@ def get_repository(request: Request) -> ProductRepository:
 
 Repository = Annotated[ProductRepository, Depends(get_repository)]
 
+
+def require_product_write_token(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(write_bearer)],
+) -> None:
+    token = request.app.state.write_token
+    if not token:
+        raise HTTPException(status_code=403, detail="상품 변경이 비활성화되어 있습니다. 서버에 BOAZ_WRITE_TOKEN을 설정하세요.")
+    if credentials is None or not compare_digest(token, credentials.credentials.encode("utf-8")):
+        raise HTTPException(
+            status_code=401,
+            detail="상품 변경 토큰이 없거나 올바르지 않습니다.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
 @app.get("/api/categories", tags=["categories"])
 def list_categories(repo: Repository) -> list[list[str]]:
     return repo.list_category_paths()
@@ -113,7 +138,10 @@ router = APIRouter(
 )
 
 
-@router.post("", status_code=201, responses={409: {"description": "Duplicate product ID or parent ASIN"}})
+@router.post(
+    "", status_code=201, dependencies=[Depends(require_product_write_token)],
+    responses={409: {"description": "Duplicate product ID or parent ASIN"}},
+)
 def create_product(data: ProductCreate, repo: Repository, response: Response) -> ProductRead:
     product = repo.create(data)
     response.headers["Location"] = f"/api/products/{product.product_id}"
@@ -133,7 +161,10 @@ def get_product(product_id: ProductID, repo: Repository) -> ProductRead:
     return product
 
 
-@router.patch("/{product_id}", responses={404: {"description": "Product not found"}})
+@router.patch(
+    "/{product_id}", dependencies=[Depends(require_product_write_token)],
+    responses={404: {"description": "Product not found"}},
+)
 def update_product(
     product_id: ProductID, changes: Annotated[ProductPatch, AfterValidator(require_update)], repo: Repository
 ) -> ProductRead:
@@ -146,6 +177,7 @@ def update_product(
 @router.delete(
     "/{product_id}",
     status_code=204,
+    dependencies=[Depends(require_product_write_token)],
     responses={404: {"description": "Product not found"}, 409: {"description": "Product has change history"}},
 )
 def delete_product(product_id: ProductID, repo: Repository) -> Response:

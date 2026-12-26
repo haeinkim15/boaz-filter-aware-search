@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+from secrets import token_urlsafe
 from unittest.mock import Mock
 
 import pytest
@@ -30,13 +31,42 @@ VECTOR = [1] + [0] * 383
 @pytest.fixture
 def api(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    token = token_urlsafe(32)
+    monkeypatch.setenv("BOAZ_WRITE_TOKEN", token)
     repo = Mock(spec=ProductRepository)
     app.dependency_overrides[get_repository] = lambda: repo
     try:
-        with TestClient(app) as client:
+        with TestClient(app, headers={"Authorization": f"Bearer {token}"}) as client:
             yield client, repo
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("authorization", [None, "Bearer wrong", "Basic Zm9vOmJhcg=="])
+def test_all_product_mutations_require_a_valid_token(api, authorization):
+    client, repo = api
+    client.headers.pop("Authorization")
+    if authorization is not None:
+        client.headers["Authorization"] = authorization
+
+    for response in (
+        client.post("/api/products", json=PRODUCT),
+        client.patch("/api/products/7", json={"stock": 0}),
+        client.delete("/api/products/7"),
+    ):
+        assert response.status_code == 401
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert not repo.mock_calls
+
+
+def test_product_mutations_are_disabled_without_a_configured_token(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("BOAZ_WRITE_TOKEN", raising=False)
+    with TestClient(app) as client:
+        assert client.post("/api/products", json=PRODUCT).status_code == 403
+        assert client.patch("/api/products/7", json={"stock": 0}).status_code == 403
+        assert client.delete("/api/products/7").status_code == 403
+        assert client.get("/catalog").status_code == 200
 
 
 @pytest.mark.parametrize("extra", [{}, {"embedding": None}, {"embedding": VECTOR}])
@@ -140,6 +170,7 @@ def test_missing_product_and_conflict_statuses(api):
 
 def test_web_and_swagger_start_without_postgresql(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("BOAZ_WRITE_TOKEN", raising=False)
     with TestClient(app) as client:
         page = client.get("/")
         assert page.status_code == 200

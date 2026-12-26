@@ -9,6 +9,8 @@ __pycache__/
 /.huggingface/
 /.pytest_cache/
 /.env
+/.env.*
+!/.env.example
 
 # Raw data, prepared products, embeddings and data bundles
 /data/

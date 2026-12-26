@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from io import StringIO
 import os
+from secrets import token_urlsafe
 from unittest.mock import Mock
 from uuid import uuid4
 import warnings
@@ -106,6 +107,8 @@ def synchronizer(engine, remote, **options):
 
 def test_registration_embedding_search_and_qdrant_delivery(engine, remote, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    token = token_urlsafe(32)
+    monkeypatch.setenv("BOAZ_WRITE_TOKEN", token)
     repo = ProductRepository(engine)
     service = SearchService(engine)
     service._qdrant, service.collection = remote
@@ -113,7 +116,7 @@ def test_registration_embedding_search_and_qdrant_delivery(engine, remote, monke
     app.dependency_overrides[get_search_service] = lambda: service
     try:
         with TestClient(app) as api:
-            response = api.post("/api/products", json={
+            response = api.post("/api/products", headers={"Authorization": f"Bearer {token}"}, json={
                 "product_id": 7, "parent_asin": "API-WORKER", "name": "Camping tent",
                 "description": "Lightweight two person tent", "price": 4999, "stock": 3,
                 "category_path": ["Sports & Outdoors", "Camping & Hiking", "Tents"],
